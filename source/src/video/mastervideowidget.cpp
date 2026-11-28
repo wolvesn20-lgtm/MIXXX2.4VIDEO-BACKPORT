@@ -289,44 +289,53 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         scaleMenu->addAction(QStringLiteral("Chunky Club LEDs"), [this]() { m_rgbSplashScale = 0.7; update(); });
     });
 
-    // 4. CAMERA Right-Click Menu
+        // 4. CAMERA Right-Click Menu (Wi-Fi Stream)
     connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this]() {
-    QMenu camMenu(this);
-    QAction* offAct = camMenu.addAction(QStringLiteral("Camera Off (Decks Only)"));
-    offAct->setCheckable(true);
-    offAct->setChecked(m_cameraSource == 0);
+        QMenu camMenu(this);
+        QAction* offAct = camMenu.addAction(QStringLiteral("Camera Off (Decks Only)"));
+        offAct->setCheckable(true);
+        offAct->setChecked(m_cameraSource == 0);
 
-    const QList<QCameraInfo> cameras = QCameraInfo::availableCameras();
-    QList<QAction*> camActions;
-    for (int i = 0; i < cameras.size(); ++i) {
-        QAction* act = camMenu.addAction(QStringLiteral("Cam %1: %2").arg(i + 1).arg(cameras[i].description()));
-        act->setCheckable(true);
-        act->setChecked(m_cameraSource == (i + 1));
-        camActions.append(act);
-    }
+        QAction* wifiAct = camMenu.addAction(QStringLiteral("Wi-Fi Camera (%1)").arg(m_wifiCamUrl));
+        wifiAct->setCheckable(true);
+        wifiAct->setChecked(m_cameraSource == 1);
 
-    camMenu.addSeparator();
-    QAction* pipAct = camMenu.addAction(QStringLiteral("Picture-in-Picture (PiP) Mode"));
-    pipAct->setCheckable(true);
-    pipAct->setChecked(m_cameraPipMode);
+        QAction* setUrlAct = camMenu.addAction(QStringLiteral("Set Wi-Fi Stream URL..."));
 
-    QAction* chosen = camMenu.exec(m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
-    if (!chosen) return;
+        camMenu.addSeparator();
+        QAction* pipAct = camMenu.addAction(QStringLiteral("Picture-in-Picture (PiP) Mode"));
+        pipAct->setCheckable(true);
+        pipAct->setChecked(m_cameraPipMode);
 
-    if (chosen == offAct) {
-        stopCameraDevice();
-    } else if (chosen == pipAct) {
-        m_cameraPipMode = !m_cameraPipMode;
-    } else {
-        int idx = camActions.indexOf(chosen);
-        if (idx >= 0) {
-            startCameraDevice(idx);
+        QAction* chosen = camMenu.exec(
+                m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
+        if (!chosen) {
+            return;
         }
-    }
+
+        if (chosen == offAct) {
+            stopCameraDevice();
+        } else if (chosen == wifiAct) {
+            startWifiCamera(m_wifiCamUrl);
+        } else if (chosen == setUrlAct) {
+            bool ok = false;
+            QString url = QInputDialog::getText(
+                    this,
+                    QStringLiteral("Wi-Fi Camera Stream"),
+                    QStringLiteral("Enter MJPEG Stream URL:"),
+                    QLineEdit::Normal,
+                    m_wifiCamUrl,
+                    &ok);
+            if (ok && !url.trimmed().isEmpty()) {
+                startWifiCamera(url.trimmed());
+            }
+        } else if (chosen == pipAct) {
+            m_cameraPipMode = !m_cameraPipMode;
+        }
         syncToolbarStates();
-    update();
-});
-} 
+        update();
+    });
+}
 
 void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
     stopCameraDevice();
@@ -809,8 +818,9 @@ void MasterVideoWidget::renderComposite(QPainter& painter, const QRect& targetRe
     painter.fillRect(targetRect, Qt::black);
 
     double xfader = m_pCrossfader ? qBound(0.0, (m_pCrossfader->get() + 1.0) * 0.5, 1.0) : 0.5;
-    double upfader1 = m_pUpfader1 ? qBound(0.0, m_pUpfader1->get(), 1.0) : 1.0;
-    double upfader2 = m_pUpfader2 ? qBound(0.0, m_pUpfader2->get(), 1.0) : 1.0;
+    double upfader1 = m_pVol1 ? qBound(0.0, m_pVol1->get(), 1.0) : 1.0;
+    double upfader2 = m_pVol2 ? qBound(0.0, m_pVol2->get(), 1.0) : 1.0;
+
 
     if (!VideoWidget::isUpfaderPreviewEnabled()) {
         upfader1 = 1.0;
