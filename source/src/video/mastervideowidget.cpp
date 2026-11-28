@@ -14,6 +14,11 @@
 #include <QtMath>
 #include <QScreen>
 #include <QMouseEvent>
+#include <QCamera>
+#include <QCameraInfo>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 
 ProjectorWindow::ProjectorWindow(MasterVideoWidget* pMaster, QWidget* parent)
         : QWidget(parent, Qt::Window),
@@ -318,9 +323,10 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
             startCameraDevice(idx);
         }
     }
-    syncToolbarStates();
+        syncToolbarStates();
     update();
 });
+} 
 
 void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
     stopCameraDevice();
