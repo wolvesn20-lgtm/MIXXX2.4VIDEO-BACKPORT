@@ -1192,12 +1192,8 @@ void MasterVideoWidget::renderRgbSplashLayer(QPainter& painter, const QRect& tar
             } else {
                 painter.setBrush(QColor(28, 28, 36, 120));
                 painter.drawEllipse(QPointF(cx, cy), dotRadius * 0.65, dotRadius * 0.65);
+                painter.restore();
             }
-        }
-    }
-
-    painter.restore();
-  }
     if (!isProjectorOutput && m_cueTransition) {
         painter.save();
         painter.setPen(Qt::NoPen);
