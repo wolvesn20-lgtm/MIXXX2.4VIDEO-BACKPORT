@@ -177,18 +177,7 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
             m_pCrossfader->set(nextXfader);
         }
 
-                syncToolbarStates();
-        update();
-        if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
-            m_pProjectorWindow->update();
-        }
-    });
-
-    QTimer* pRefreshTimer = new QTimer(this);
-    connect(pRefreshTimer, &QTimer::timeout, this, [this]() {
-        if (m_rgbSplashEnabled) {
-            m_rgbPhase = (m_rgbPhase + 1) % 360;
-        }
+        syncToolbarStates();
         update();
         if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
             m_pProjectorWindow->update();
@@ -349,8 +338,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
             m_pProjectorWindow->update();
         }
-    });
-    pRefreshTimer->start(33);
+    });   
 }
 
 void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
