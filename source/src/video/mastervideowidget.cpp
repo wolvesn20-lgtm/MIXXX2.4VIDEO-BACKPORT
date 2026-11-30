@@ -14,8 +14,7 @@
 #include <QtMath>
 #include <QScreen>
 #include <QMouseEvent>
-#include <QCamera>
-#include <QCameraInfo>
+#include <QLineEdit>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -313,7 +312,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
             return;
         }
 
-        if (chosen == offAct) {
+                if (chosen == offAct) {
             stopCameraDevice();
         } else if (chosen == wifiAct) {
             startWifiCamera(m_wifiCamUrl);
