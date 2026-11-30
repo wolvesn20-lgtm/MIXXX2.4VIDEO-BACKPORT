@@ -18,7 +18,7 @@
 #include <QSizeF>
 #include <QString>
 #include <QWidget>
-
+#include <QCamera>
 #include "control/controlobject.h"
 #include "control/controlproxy.h"
 
