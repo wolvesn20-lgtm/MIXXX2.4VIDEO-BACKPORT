@@ -30,6 +30,12 @@ class VideoWidget : public QWidget {
     const QImage& currentFrame() const { return m_uiFrame; }
     VideoDecoder* decoder() const { return m_pDecoder; }
 
+    static QImage getLatestFrame(int index) {
+        const QString group = QStringLiteral("[Channel%1]").arg(index + 1);
+        VideoWidget* w = getDeckWidget(group);
+        return w ? w->currentFrame() : QImage();
+    }
+
   public slots:
     void slotFrameReady();
     void slotLoadTrack(TrackPointer pTrack);
