@@ -335,7 +335,11 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         }
         syncToolbarStates();
         update();
+        if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
+            m_pProjectorWindow->update();
+        }
     });
+    pRefreshTimer->start(33);
 }
 
 void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
@@ -409,15 +413,6 @@ void MasterVideoWidget::stopCameraDevice() {
     if (m_pCameraSourceControl) {
         m_pCameraSourceControl->set(0.0);
     }
-}
-
-        syncToolbarStates();
-        update();
-        if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
-            m_pProjectorWindow->update();
-        }
-    });
-    pRefreshTimer->start(33);
 }
 
 MasterVideoWidget::~MasterVideoWidget() {
