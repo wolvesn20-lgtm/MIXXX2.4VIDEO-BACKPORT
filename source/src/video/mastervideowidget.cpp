@@ -177,7 +177,18 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
             m_pCrossfader->set(nextXfader);
         }
 
-        syncToolbarStates();
+                syncToolbarStates();
+        update();
+        if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
+            m_pProjectorWindow->update();
+        }
+    });
+
+    QTimer* pRefreshTimer = new QTimer(this);
+    connect(pRefreshTimer, &QTimer::timeout, this, [this]() {
+        if (m_rgbSplashEnabled) {
+            m_rgbPhase = (m_rgbPhase + 1) % 360;
+        }
         update();
         if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
             m_pProjectorWindow->update();
@@ -1149,7 +1160,7 @@ void MasterVideoWidget::renderRgbSplashLayer(QPainter& painter, const QRect& tar
         maskPainter.setPen(Qt::white);
 
         int fontSize = qMax(8, rows / 3);
-        QFont ledFont(QStringLiteral("Arial Black"), fontSize, QFont::Bold);
+        QFont ledFont(m_rgbSplashFontFamily, fontSize, QFont::Bold);
         ledFont.setStyleStrategy(QFont::NoAntialias);
         maskPainter.setFont(ledFont);
 
@@ -1192,22 +1203,13 @@ void MasterVideoWidget::renderRgbSplashLayer(QPainter& painter, const QRect& tar
             } else {
                 painter.setBrush(QColor(28, 28, 36, 120));
                 painter.drawEllipse(QPointF(cx, cy), dotRadius * 0.65, dotRadius * 0.65);
-                painter.restore();
             }
-    if (!isProjectorOutput && m_cueTransition) {
-        painter.save();
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(217, 83, 79, 220));
-        painter.drawRoundedRect(QRect(targetRect.x() + 6, targetRect.y() + 6, 74, 16), 3, 3);
-        painter.setPen(Qt::white);
-        QFont f = painter.font();
-        f.setPointSize(8);
-        f.setBold(true);
-        painter.setFont(f);
-        painter.drawText(QRect(targetRect.x() + 6, targetRect.y() + 6, 74, 16), Qt::AlignCenter, QStringLiteral("CUE PREVIEW"));
-        painter.restore();
+        }
     }
+
+    painter.restore();
 }
+
 void MasterVideoWidget::mousePressEvent(QMouseEvent* event) {
     if (event->button() == Qt::LeftButton) {
         if (m_lowerThirdEnabled && m_lastLowerThirdRect.contains(event->pos())) {
