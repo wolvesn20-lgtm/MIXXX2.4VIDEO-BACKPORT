@@ -218,15 +218,12 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
 }
 
 void MasterVideoWidget::setupUniqueButtonContextMenus() {
-    auto bindMenu = [](QWidget* w, std::function<void(QMenu&)> builder) {
+        auto bindMenu = [](QWidget* w, std::function<void(QMenu&)> builder) {
         if (!w) return;
         w->setContextMenuPolicy(Qt::CustomContextMenu);
-        QObject::connect(w, &QWidget::customContextMenuRequested, w, [w, builder](const QPoint& pos) {
-            QMenu menu(w);
-            builder(menu);
-            menu.exec(w->mapToGlobal(pos));
-        });
+        w->installEventFilter(new RightClickMenuFilter(w, std::move(builder)));
     };
+
     bindMenu(m_pBtnLowerThird, [this](QMenu& menu) {
         menu.addAction(QStringLiteral("Edit Lower Third Text..."), this, &MasterVideoWidget::editLowerThirdText);
 
