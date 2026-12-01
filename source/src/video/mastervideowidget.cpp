@@ -290,9 +290,8 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         scaleMenu->addAction(QStringLiteral("Chunky Club LEDs"), [this]() { m_rgbSplashScale = 0.7; update(); });
     });
 
-        // 4. CAMERA Right-Click Menu (Wi-Fi Stream)
-    connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this]() {
-        QMenu camMenu(this);
+    // 4. CAMERA Left & Right-Click Menu (Wi-Fi Stream)
+    auto populateCamMenu = [this](QMenu& camMenu) {
         QAction* offAct = camMenu.addAction(QStringLiteral("Camera Off (Decks Only)"));
         offAct->setCheckable(true);
         offAct->setChecked(m_cameraSource == 0);
@@ -308,11 +307,46 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         pipAct->setCheckable(true);
         pipAct->setChecked(m_cameraPipMode);
 
-        QAction* chosen = camMenu.exec(
-                m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
-        if (!chosen) {
-            return;
-        }
+        connect(offAct, &QAction::triggered, this, [this]() {
+            stopCameraDevice();
+            syncToolbarStates();
+            update();
+        });
+        connect(wifiAct, &QAction::triggered, this, [this]() {
+            startWifiCamera(m_wifiCamUrl);
+            syncToolbarStates();
+            update();
+        });
+        connect(setUrlAct, &QAction::triggered, this, [this]() {
+            bool ok = false;
+            QString url = QInputDialog::getText(
+                    this,
+                    QStringLiteral("Wi-Fi Camera Stream"),
+                    QStringLiteral("Enter MJPEG Stream URL (e.g. http://192.168.43):"),
+                    QLineEdit::Normal,
+                    m_wifiCamUrl,
+                    &ok);
+            if (ok && !url.trimmed().isEmpty()) {
+                startWifiCamera(url.trimmed());
+                syncToolbarStates();
+                update();
+            }
+        });
+        connect(pipAct, &QAction::triggered, this, [this]() {
+            m_cameraPipMode = !m_cameraPipMode;
+            syncToolbarStates();
+            update();
+        });
+    };
+
+    // Bind both Right-Click and Left-Click on WIFI CAM
+    bindMenu(m_pBtnCamDropdown, populateCamMenu);
+    connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this, populateCamMenu]() {
+        QMenu camMenu(this);
+        populateCamMenu(camMenu);
+        camMenu.exec(m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
+    });
+}
 
                 if (chosen == offAct) {
             stopCameraDevice();
