@@ -21,6 +21,37 @@
 #include <QColorDialog>
 #include <QFontDialog>
 
+namespace {
+class RightClickMenuFilter : public QObject {
+  public:
+    RightClickMenuFilter(QWidget* target, std::function<void(QMenu&)> builder)
+            : QObject(target), m_target(target), m_builder(std::move(builder)) {}
+
+  protected:
+    bool eventFilter(QObject* obj, QEvent* event) override {
+        if (obj == m_target) {
+            if (event->type() == QEvent::MouseButtonPress) {
+                auto* me = static_cast<QMouseEvent*>(event);
+                if (me->button() == Qt::RightButton) {
+                    QMenu menu(m_target);
+                    m_builder(menu);
+                    menu.exec(me->globalPos());
+                    return true;
+                }
+            } else if (event->type() == QEvent::ContextMenu) {
+                event->accept();
+                return true;
+            }
+        }
+        return QObject::eventFilter(obj, event);
+    }
+
+  private:
+    QWidget* m_target;
+    std::function<void(QMenu&)> m_builder;
+};
+} // namespace
+
 ProjectorWindow::ProjectorWindow(MasterVideoWidget* pMaster, QWidget* parent)
         : QWidget(parent, Qt::Window),
           m_pMaster(pMaster) {
