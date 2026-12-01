@@ -348,33 +348,6 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
     });
 }
 
-                if (chosen == offAct) {
-            stopCameraDevice();
-        } else if (chosen == wifiAct) {
-            startWifiCamera(m_wifiCamUrl);
-        } else if (chosen == setUrlAct) {
-            bool ok = false;
-            QString url = QInputDialog::getText(
-                    this,
-                    QStringLiteral("Wi-Fi Camera Stream"),
-                    QStringLiteral("Enter MJPEG Stream URL:"),
-                    QLineEdit::Normal,
-                    m_wifiCamUrl,
-                    &ok);
-            if (ok && !url.trimmed().isEmpty()) {
-                startWifiCamera(url.trimmed());
-            }
-        } else if (chosen == pipAct) {
-            m_cameraPipMode = !m_cameraPipMode;
-        }
-        syncToolbarStates();
-        update();
-        if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
-            m_pProjectorWindow->update();
-        }
-    });   
-}
-
 void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
     stopCameraDevice();
     if (!m_pNetManager) {
