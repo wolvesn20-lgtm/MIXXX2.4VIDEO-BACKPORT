@@ -560,6 +560,66 @@ connect(m_pBtnRec, &QPushButton::toggled, this, [this](bool checked) {
 
     m_pBtnLowerThird = new QPushButton(QStringLiteral("LOWER 3RD"), m_pToolbarContainer);
     m_pBtnLowerThird->setCheckable(true);
+void MasterVideoWidget::buildQuickToolbar() {
+    m_pToolbarContainer = new QWidget(this);
+    m_pToolbarContainer->setStyleSheet(QStringLiteral(
+            "QWidget { background-color: rgba(15, 15, 20, 195); border-radius: 4px; }"
+            "QPushButton, QComboBox { background-color: #121218; color: #EAEAEF; border: 1px solid #3C3C48; "
+            "border-radius: 3px; font-size: 8px; font-weight: bold; padding: 1px 5px; min-height: 15px; }"
+            "QPushButton:checked { background-color: #E85D04; color: #FFFFFF; border-color: #FF9E00; }"
+            "QPushButton:hover, QComboBox:hover { border-color: #FF9E00; }"
+            "QComboBox::drop-down { border: none; width: 12px; }"
+            "QComboBox QAbstractItemView { background-color: #16161D; color: #EAEAEF; selection-background-color: #E85D04; }"));
+
+    QVBoxLayout* mainLayout = new QVBoxLayout(m_pToolbarContainer);
+    mainLayout->setContentsMargins(4, 3, 4, 3);
+    mainLayout->setSpacing(3);
+
+    // --- ROW 1 ---
+    QHBoxLayout* row1 = new QHBoxLayout();
+    row1->setSpacing(4);
+
+    m_pBtnRec = new QPushButton(QStringLiteral("● REC"), m_pToolbarContainer);
+    m_pBtnRec->setCheckable(true);
+    m_pBtnRec->setFocusPolicy(Qt::NoFocus);
+    m_pBtnRec->setStyleSheet(QStringLiteral(
+            "QPushButton:checked { background-color: #D00000; color: #FFFFFF; border-color: #FF4D4D; }"));
+
+    m_pTransitionDropdown = new QComboBox(m_pToolbarContainer);
+    m_pTransitionDropdown->setFocusPolicy(Qt::NoFocus);
+    m_pTransitionDropdown->addItem(QStringLiteral("Trans: Mix ▾"), static_cast<int>(TransitionMode::Mix));
+    m_pTransitionDropdown->addItem(QStringLiteral("Trans: Wipe H ▾"), static_cast<int>(TransitionMode::WipeHorizontal));
+    m_pTransitionDropdown->addItem(QStringLiteral("Trans: Wipe V ▾"), static_cast<int>(TransitionMode::WipeVertical));
+    m_pTransitionDropdown->addItem(QStringLiteral("Trans: Cut ▾"), static_cast<int>(TransitionMode::Cut));
+    m_pTransitionDropdown->addItem(QStringLiteral("Trans: Zoom ▾"), static_cast<int>(TransitionMode::Zoom));
+    m_pTransitionDropdown->addItem(QStringLiteral("Option: Cue Preview"), 100);
+    m_pTransitionDropdown->addItem(QStringLiteral("Option: Auto Play"), 101);
+    m_pTransitionDropdown->addItem(QStringLiteral("Option: Random Trans"), 102);
+    m_pTransitionDropdown->addItem(QStringLiteral("Option: Beat Sync"), 103);
+
+    m_pBtnFadeNow = new QPushButton(QStringLiteral("FADE"), m_pToolbarContainer);
+    m_pBtnFadeNow->setFocusPolicy(Qt::NoFocus);
+    m_pBtnFadeNow->setToolTip(QStringLiteral("Select Mix/Fade transition mode for hardware crossfader"));
+
+    m_pBtnProjector = new QPushButton(QStringLiteral("PHOENIX OUT"), m_pToolbarContainer);
+    m_pBtnProjector->setCheckable(true);
+    m_pBtnProjector->setFocusPolicy(Qt::NoFocus);
+
+    row1->addWidget(m_pBtnRec, 1);
+    row1->addWidget(m_pTransitionDropdown, 3);
+    row1->addWidget(m_pBtnFadeNow, 1);
+    row1->addWidget(m_pBtnProjector, 2);
+
+    // --- ROW 2 ---
+    QHBoxLayout* row2 = new QHBoxLayout();
+    row2->setSpacing(4);
+
+    m_pBtnCamDropdown = new QPushButton(QStringLiteral("CAM: OFF ▾"), m_pToolbarContainer);
+    m_pBtnCamDropdown->setCheckable(true);
+    m_pBtnCamDropdown->setFocusPolicy(Qt::NoFocus);
+
+    m_pBtnLowerThird = new QPushButton(QStringLiteral("LOWER 3RD"), m_pToolbarContainer);
+    m_pBtnLowerThird->setCheckable(true);
     m_pBtnLowerThird->setFocusPolicy(Qt::NoFocus);
     m_pBtnLowerThird->setToolTip(QStringLiteral("Toggle Lower Third banner (Right-click to edit text)"));
 
@@ -580,6 +640,11 @@ connect(m_pBtnRec, &QPushButton::toggled, this, [this](bool checked) {
 
     mainLayout->addLayout(row1);
     mainLayout->addLayout(row2);
+
+    connect(m_pBtnRec, &QPushButton::toggled, this, [this](bool checked) {
+        m_isRecording = checked;
+        update();
+    });
 
     connect(m_pTransitionDropdown, QOverload<int>::of(&QComboBox::activated), this, [this](int index) {
         int code = m_pTransitionDropdown->itemData(index).toInt();
