@@ -495,20 +495,30 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
         m_pNetManager = new QNetworkAccessManager(this);
     }
 
-    m_wifiCamUrl = streamUrl;
+    QUrl parsedUrl = QUrl::fromUserInput(streamUrl.trimmed());
+    if (!parsedUrl.isValid() || parsedUrl.host().isEmpty()) {
+        qWarning() << "[PhoenixVJ] Invalid Wi-Fi Camera URL:" << streamUrl;
+        return;
+    }
+
+    m_wifiCamUrl = parsedUrl.toString();
     m_mjpegBuffer.clear();
+    m_latestCameraFrame = QImage();
     m_cameraSource = 1;
     if (m_pCameraSourceControl) {
         m_pCameraSourceControl->set(1.0);
     }
 
-    QNetworkRequest request{QUrl(m_wifiCamUrl)};
+    QNetworkRequest request(parsedUrl);
     request.setRawHeader("User-Agent", "PhoenixVJ-Mixxx/2.4");
-    m_pWifiCamReply = m_pNetManager->get(request);
+    request.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
 
-    connect(m_pWifiCamReply, &QNetworkReply::readyRead, this, [this]() {
-        if (!m_pWifiCamReply) return;
-        m_mjpegBuffer.append(m_pWifiCamReply->readAll());
+    QPointer<QNetworkReply> reply = m_pNetManager->get(request);
+    m_pWifiCamReply = reply;
+
+    connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
+        if (!reply || reply != m_pWifiCamReply) return;
+        m_mjpegBuffer.append(reply->readAll());
 
         if (m_mjpegBuffer.size() > 2 * 1024 * 1024) {
             m_mjpegBuffer.clear();
@@ -540,10 +550,22 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
         }
     });
 
-    connect(m_pWifiCamReply, &QNetworkReply::finished, this, [this]() {
-        if (m_pWifiCamReply) {
-            m_pWifiCamReply->deleteLater();
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply && reply->error() != QNetworkReply::NoError &&
+                reply->error() != QNetworkReply::OperationCanceledError) {
+            qWarning() << "[PhoenixVJ] Wi-Fi Camera stream error:" << reply->errorString();
+        }
+        if (reply == m_pWifiCamReply) {
             m_pWifiCamReply = nullptr;
+            m_cameraSource = 0;
+            if (m_pCameraSourceControl) {
+                m_pCameraSourceControl->set(0.0);
+            }
+            syncToolbarStates();
+            update();
+        }
+        if (reply) {
+            reply->deleteLater();
         }
     });
 }
