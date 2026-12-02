@@ -307,6 +307,114 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
     // 3. RGB SPLASH Right-Click Menu
     bindMenu(m_pBtnRgbSplash, [this](QMenu& menu) {
         menu.addAction(QStringLiteral("Edit Billboard Message..."), this, &MasterVideoWidget::editSplashText);
+void MasterVideoWidget::setupUniqueButtonContextMenus() {
+    auto bindMenu = [](QWidget* w, std::function<void(QMenu&)> builder) {
+        if (!w) return;
+        auto* filter = new RightClickMenuFilter(w, std::move(builder));
+        w->setContextMenuPolicy(Qt::CustomContextMenu);
+        w->installEventFilter(filter);
+        for (QWidget* child : w->findChildren<QWidget*>()) {
+            child->setContextMenuPolicy(Qt::CustomContextMenu);
+            child->installEventFilter(filter);
+        }
+    };
+
+    auto setLowerThirdActive = [this](bool active) {
+        m_lowerThirdEnabled = active;
+        if (m_pLowerThirdControl) m_pLowerThirdControl->set(active ? 1.0 : 0.0);
+        update();
+    };
+
+    auto setOverlayActive = [this](bool active) {
+        m_overlayEnabled = active;
+        if (m_pOverlayControl) m_pOverlayControl->set(active ? 1.0 : 0.0);
+        update();
+    };
+
+    // 1. LOWER 3RD Right-Click Menu
+    bindMenu(m_pBtnLowerThird, [this, setLowerThirdActive](QMenu& menu) {
+        menu.addAction(QStringLiteral("Edit Lower Third Text..."), this, &MasterVideoWidget::editLowerThirdText);
+
+        QMenu* styleMenu = menu.addMenu(QStringLiteral("Banner Style"));
+        styleMenu->addAction(QStringLiteral("1. Phoenix Gradient Bar"), [this, setLowerThirdActive]() { m_lowerThirdStyle = 0; setLowerThirdActive(true); });
+        styleMenu->addAction(QStringLiteral("2. Rounded Club Pill"), [this, setLowerThirdActive]() { m_lowerThirdStyle = 1; setLowerThirdActive(true); });
+        styleMenu->addAction(QStringLiteral("3. Minimalist Accent Line"), [this, setLowerThirdActive]() { m_lowerThirdStyle = 2; setLowerThirdActive(true); });
+        styleMenu->addAction(QStringLiteral("4. Neon Glow Box"), [this, setLowerThirdActive]() { m_lowerThirdStyle = 3; setLowerThirdActive(true); });
+
+        QMenu* presetMenu = menu.addMenu(QStringLiteral("Quick Text Presets"));
+        presetMenu->addAction(QStringLiteral("PHOENIX LIVE / The Night Wolves Ent"), [this, setLowerThirdActive]() {
+            m_lowerThirdTitle = QStringLiteral("PHOENIX LIVE");
+            m_lowerThirdSubtitle = QStringLiteral("The Night Wolves Ent");
+            setLowerThirdActive(true);
+        });
+        presetMenu->addAction(QStringLiteral("NOW MIXING / Live Video Set"), [this, setLowerThirdActive]() {
+            m_lowerThirdTitle = QStringLiteral("NOW MIXING");
+            m_lowerThirdSubtitle = QStringLiteral("Live Video Set");
+            setLowerThirdActive(true);
+        });
+        presetMenu->addAction(QStringLiteral("REQUESTS OPEN / DM @NightWolves"), [this, setLowerThirdActive]() {
+            m_lowerThirdTitle = QStringLiteral("REQUESTS OPEN");
+            m_lowerThirdSubtitle = QStringLiteral("Shoutouts & Requests");
+            setLowerThirdActive(true);
+        });
+
+        menu.addSeparator();
+        menu.addAction(QStringLiteral("Choose Font..."), [this]() {
+            bool ok = false;
+            QFont f = QFontDialog::getFont(&ok, QFont(m_lowerThirdFontFamily, 16), this);
+            if (ok) { m_lowerThirdFontFamily = f.family(); update(); }
+        });
+        menu.addAction(QStringLiteral("Choose Accent Color..."), [this]() {
+            QColor c = QColorDialog::getColor(m_lowerThirdAccentColor, this);
+            if (c.isValid()) { m_lowerThirdAccentColor = c; update(); }
+        });
+
+        QMenu* scaleMenu = menu.addMenu(QStringLiteral("Text & Banner Scale"));
+        for (double s : {0.75, 1.0, 1.25, 1.5}) {
+            scaleMenu->addAction(QStringLiteral("%1%").arg(qRound(s * 100)), [this, s]() { m_lowerThirdScale = s; update(); });
+        }
+
+        QMenu* posMenu = menu.addMenu(QStringLiteral("Snap Position"));
+        posMenu->addAction(QStringLiteral("Bottom Left"), [this]() { m_lowerThirdPos = QPointF(0.04, 0.78); update(); });
+        posMenu->addAction(QStringLiteral("Bottom Center"), [this]() { m_lowerThirdPos = QPointF(0.19, 0.78); update(); });
+        posMenu->addAction(QStringLiteral("Bottom Right"), [this]() { m_lowerThirdPos = QPointF(0.34, 0.78); update(); });
+        posMenu->addAction(QStringLiteral("Top Left"), [this]() { m_lowerThirdPos = QPointF(0.04, 0.06); update(); });
+    });
+
+    // 2. OVERLAY Right-Click Menu
+    bindMenu(m_pBtnOverlay, [this, setOverlayActive](QMenu& menu) {
+        menu.addAction(QStringLiteral("Style: RGB Neon Border"), [this, setOverlayActive]() { m_overlayStyle = 0; setOverlayActive(true); });
+        menu.addAction(QStringLiteral("Style: Retro CRT Scanlines"), [this, setOverlayActive]() { m_overlayStyle = 1; setOverlayActive(true); });
+        menu.addAction(QStringLiteral("Style: Floating Watermark Text"), [this, setOverlayActive]() { m_overlayStyle = 2; setOverlayActive(true); });
+        menu.addSeparator();
+        menu.addAction(QStringLiteral("Edit Watermark Text..."), [this, setOverlayActive]() {
+            bool ok = false;
+            QString t = QInputDialog::getText(this, QStringLiteral("Watermark Text"), QStringLiteral("Text:"), QLineEdit::Normal, m_overlayText, &ok);
+            if (ok && !t.trimmed().isEmpty()) { m_overlayText = t.trimmed(); m_overlayStyle = 2; setOverlayActive(true); }
+        });
+        menu.addAction(QStringLiteral("Choose Watermark Font..."), [this]() {
+            bool ok = false;
+            QFont f = QFontDialog::getFont(&ok, QFont(m_overlayFontFamily, 16), this);
+            if (ok) { m_overlayFontFamily = f.family(); update(); }
+        });
+        menu.addAction(QStringLiteral("Choose Watermark Color..."), [this]() {
+            QColor c = QColorDialog::getColor(m_overlayColor, this);
+            if (c.isValid()) { m_overlayColor = c; update(); }
+        });
+        QMenu* scaleMenu = menu.addMenu(QStringLiteral("Watermark Scale"));
+        for (double s : {0.75, 1.0, 1.35, 1.75}) {
+            scaleMenu->addAction(QStringLiteral("%1%").arg(qRound(s * 100)), [this, s]() { m_overlayScale = s; update(); });
+        }
+        QMenu* posMenu = menu.addMenu(QStringLiteral("Watermark Position"));
+        posMenu->addAction(QStringLiteral("Top Right"), [this]() { m_overlayTextPos = QPointF(0.72, 0.06); update(); });
+        posMenu->addAction(QStringLiteral("Top Left"), [this]() { m_overlayTextPos = QPointF(0.04, 0.06); update(); });
+        posMenu->addAction(QStringLiteral("Bottom Right"), [this]() { m_overlayTextPos = QPointF(0.72, 0.85); update(); });
+        posMenu->addAction(QStringLiteral("Center"), [this]() { m_overlayTextPos = QPointF(0.38, 0.45); update(); });
+    });
+
+    // 3. RGB SPLASH Right-Click Menu
+    bindMenu(m_pBtnRgbSplash, [this](QMenu& menu) {
+        menu.addAction(QStringLiteral("Edit Billboard Message..."), this, &MasterVideoWidget::editSplashText);
         menu.addAction(QStringLiteral("Choose Billboard Font..."), [this]() {
             bool ok = false;
             QFont f = QFontDialog::getFont(&ok, QFont(m_rgbSplashFontFamily, 18), this);
@@ -367,12 +475,17 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         });
     };
 
-    // Bind both Right-Click and Left-Click on WIFI CAM
     bindMenu(m_pBtnCamDropdown, populateCamMenu);
     connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this, populateCamMenu]() {
         QMenu camMenu(this);
         populateCamMenu(camMenu);
         camMenu.exec(m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
+    });
+
+    // 5. Video Canvas Right-Click Menu (blocks Mixxx generic menu on the video screen)
+    bindMenu(this, [this](QMenu& menu) {
+        menu.addSeparator();
+        menu.addAction(QStringLiteral("Pop Out / Close Phoenix Projector"), this, &MasterVideoWidget::toggleProjectorWindow);
     });
 }
 
