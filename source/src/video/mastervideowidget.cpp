@@ -392,8 +392,10 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         camMenu.exec(m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
     });
 }
-    // 5. Video Canvas Right-Click Menu (blocks Mixxx generic menu on the video screen)
+        // 5. Video Canvas Right-Click Menu (blocks Mixxx generic menu on the video screen)
     bindMenu(this, [this](QMenu& menu) {
+        menu.addAction(QStringLiteral("Edit Lower Third Text..."), this, &MasterVideoWidget::editLowerThirdText);
+        menu.addAction(QStringLiteral("Edit Splash Billboard Text..."), this, &MasterVideoWidget::editSplashText);
         menu.addSeparator();
         menu.addAction(QStringLiteral("Pop Out / Close Phoenix Projector"), this, &MasterVideoWidget::toggleProjectorWindow);
     });
