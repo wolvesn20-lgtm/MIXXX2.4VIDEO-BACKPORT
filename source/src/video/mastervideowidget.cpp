@@ -667,33 +667,17 @@ void MasterVideoWidget::buildQuickToolbar() {
         update();
     });
 
-    connect(m_pBtnFadeNow, &QPushButton::clicked, this, &MasterVideoWidget::triggerAutoTransition);
-    connect(m_pBtnProjector, &QPushButton::clicked, this, &MasterVideoWidget::toggleProjectorWindow);
-
-    connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this]() {
-        QMenu camMenu(this);
-        QAction* offAct = camMenu.addAction(QStringLiteral("Camera Off (Decks Only)"));
-        QAction* cam1Act = camMenu.addAction(QStringLiteral("Camera 1 (Built-in / USB)"));
-        QAction* cam2Act = camMenu.addAction(QStringLiteral("Camera 2 (External USB)"));
-        QAction* wifiAct = camMenu.addAction(QStringLiteral("Camera 3 (Wi-Fi Hotspot Stream)"));
-        offAct->setCheckable(true); offAct->setChecked(m_cameraSource == 0);
-        cam1Act->setCheckable(true); cam1Act->setChecked(m_cameraSource == 1);
-        cam2Act->setCheckable(true); cam2Act->setChecked(m_cameraSource == 2);
-        wifiAct->setCheckable(true); wifiAct->setChecked(m_cameraSource == 3);
-
-        QAction* chosen = camMenu.exec(m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
-        if (chosen == offAct) m_cameraSource = 0;
-        else if (chosen == cam1Act) m_cameraSource = 1;
-        else if (chosen == cam2Act) m_cameraSource = 2;
-        else if (chosen == wifiAct) m_cameraSource = 3;
-
-        if (m_pCameraSourceControl) {
-            m_pCameraSourceControl->set(static_cast<double>(m_cameraSource));
-        }
+        // 1. FADE button: Select Mix/Fade transition mode (waits for hardware crossfader)
+    connect(m_pBtnFadeNow, &QPushButton::clicked, this, [this]() {
+        m_autoFadeActive = false;
+        setTransitionMode(TransitionMode::Mix);
         syncToolbarStates();
         update();
     });
 
+    connect(m_pBtnProjector, &QPushButton::clicked, this, &MasterVideoWidget::toggleProjectorWindow);
+
+    // 2. LOWER 3RD, OVERLAY, RGB SPLASH toggles
     connect(m_pBtnLowerThird, &QPushButton::toggled, this, [this](bool checked) {
         m_lowerThirdEnabled = checked;
         if (m_pLowerThirdControl) m_pLowerThirdControl->set(checked ? 1.0 : 0.0);
@@ -711,6 +695,9 @@ void MasterVideoWidget::buildQuickToolbar() {
         if (m_pRgbSplashControl) m_pRgbSplashControl->set(checked ? 1.0 : 0.0);
         update();
     });
+
+    // 3. Install all right-click (and Wi-Fi Camera left/right-click) menus
+    setupUniqueButtonContextMenus();
 
     syncToolbarStates();
     updateToolbarGeometry();
