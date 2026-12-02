@@ -391,7 +391,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         populateCamMenu(camMenu);
         camMenu.exec(m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
     });
-
+}
     // 5. Video Canvas Right-Click Menu (blocks Mixxx generic menu on the video screen)
     bindMenu(this, [this](QMenu& menu) {
         menu.addSeparator();
