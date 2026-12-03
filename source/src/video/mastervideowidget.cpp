@@ -417,16 +417,31 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
         return;
     }
 
+    // Auto-append /video if user only typed IP:port (e.g. http://192.168.0.43:8080)
+    if (parsedUrl.path().isEmpty() || parsedUrl.path() == QStringLiteral("/")) {
+        if (parsedUrl.port() == 4747) {
+            parsedUrl.setPath(QStringLiteral("/mjpegfeed"));
+        } else {
+            if (parsedUrl.port() == -1) {
+                parsedUrl.setPort(8080);
+            }
+            parsedUrl.setPath(QStringLiteral("/video"));
+        }
+    }
+
     m_wifiCamUrl = parsedUrl.toString();
     m_mjpegBuffer.clear();
     m_latestCameraFrame = QImage();
-    m_cameraSource = 1;
+    m_cameraSource = 3; // 0=Off, 1=USB1, 2=USB2, 3=Wi-Fi
     if (m_pCameraSourceControl) {
-        m_pCameraSourceControl->set(1.0);
+        m_pCameraSourceControl->set(3.0);
     }
+    syncToolbarStates();
+    update();
 
     QNetworkRequest request(parsedUrl);
     request.setRawHeader("User-Agent", "PhoenixVJ-Mixxx/2.4");
+    request.setRawHeader("Connection", "keep-alive");
     request.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
 
     QPointer<QNetworkReply> reply = m_pNetManager->get(request);
@@ -441,9 +456,10 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
             return;
         }
 
-        const QByteArray soi("\xff\xd8", 2);
-        const QByteArray eoi("\xff\xd9", 2);
+        const QByteArray soi = QByteArray::fromHex("ffd8");
+        const QByteArray eoi = QByteArray::fromHex("ffd9");
 
+        bool gotFrame = false;
         while (true) {
             int start = m_mjpegBuffer.indexOf(soi);
             if (start < 0) {
@@ -462,7 +478,11 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
             QImage frame;
             if (frame.loadFromData(jpegData, "JPEG")) {
                 m_latestCameraFrame = frame;
+                gotFrame = true;
             }
+        }
+        if (gotFrame) {
+            update(); // Force immediate canvas repaint
         }
     });
 
