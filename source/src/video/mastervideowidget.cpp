@@ -336,61 +336,65 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         scaleMenu->addAction(QStringLiteral("Chunky Club LEDs"), [this]() { m_rgbSplashScale = 0.7; update(); });
     });
 
-    // 4. CAMERA Left & Right-Click Menu (Wi-Fi Stream)
-    auto populateCamMenu = [this](QMenu& camMenu) {
-        QAction* offAct = camMenu.addAction(QStringLiteral("Camera Off (Decks Only)"));
-        offAct->setCheckable(true);
-        offAct->setChecked(m_cameraSource == 0);
+    // Left-click: Camera Source Switcher
+connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this]() {
+    QMenu camMenu(this);
+    camMenu.setStyleSheet(QStringLiteral(
+            "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
+            "QMenu::item { padding: 5px 14px; }"
+            "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }"));
 
-        QAction* wifiAct = camMenu.addAction(QStringLiteral("Wi-Fi Camera (%1)").arg(m_wifiCamUrl));
-        wifiAct->setCheckable(true);
-        wifiAct->setChecked(m_cameraSource == 1);
+    QAction* offAct = camMenu.addAction(QStringLiteral("Camera Off (Decks Only)"));
+    QAction* cam1Act = camMenu.addAction(QStringLiteral("Camera 1 (Built-in / USB)"));
+    QAction* cam2Act = camMenu.addAction(QStringLiteral("Camera 2 (External USB)"));
+    QAction* wifiAct = camMenu.addAction(QStringLiteral("Camera 3 (Wi-Fi MJPEG Stream)"));
+    camMenu.addSeparator();
+    QAction* setUrlAct = camMenu.addAction(QStringLiteral("Set Wi-Fi Stream URL..."));
 
-        QAction* setUrlAct = camMenu.addAction(QStringLiteral("Set Wi-Fi Stream URL..."));
+    offAct->setCheckable(true);  offAct->setChecked(m_cameraSource == 0);
+    cam1Act->setCheckable(true); cam1Act->setChecked(m_cameraSource == 1);
+    cam2Act->setCheckable(true); cam2Act->setChecked(m_cameraSource == 2);
+    wifiAct->setCheckable(true); wifiAct->setChecked(m_cameraSource == 3);
 
-        camMenu.addSeparator();
-        QAction* pipAct = camMenu.addAction(QStringLiteral("Picture-in-Picture (PiP) Mode"));
-        pipAct->setCheckable(true);
-        pipAct->setChecked(m_cameraPipMode);
+    QAction* chosen = camMenu.exec(m_pBtnCamDropdown->mapToGlobal(
+            QPoint(0, m_pBtnCamDropdown->height())));
+    if (!chosen) return;
 
-        connect(offAct, &QAction::triggered, this, [this]() {
-            stopCameraDevice();
-            syncToolbarStates();
-            update();
-        });
-        connect(wifiAct, &QAction::triggered, this, [this]() {
-            startWifiCamera(m_wifiCamUrl);
-            syncToolbarStates();
-            update();
-        });
-        connect(setUrlAct, &QAction::triggered, this, [this]() {
-            bool ok = false;
-            QString url = QInputDialog::getText(
-                    this,
-                    QStringLiteral("Wi-Fi Camera Stream"),
-                    QStringLiteral("Enter MJPEG Stream URL (e.g. http://192.168.43):"),
-                    QLineEdit::Normal,
-                    m_wifiCamUrl,
-                    &ok);
-            if (ok && !url.trimmed().isEmpty()) {
-                startWifiCamera(url.trimmed());
-                syncToolbarStates();
-                update();
-            }
-        });
-        connect(pipAct, &QAction::triggered, this, [this]() {
-            m_cameraPipMode = !m_cameraPipMode;
-            syncToolbarStates();
-            update();
-        });
-    };
-
-        bindMenu(m_pBtnCamDropdown, populateCamMenu);
-    connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this, populateCamMenu]() {
-        QMenu camMenu(this);
-        populateCamMenu(camMenu);
-        camMenu.exec(m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
-    });
+    if (chosen == setUrlAct) {
+        bool ok = false;
+        QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera Stream"),
+                QStringLiteral("Enter MJPEG Stream URL (e.g. http://192.168.0):"),
+                QLineEdit::Normal, m_wifiStreamUrl, &ok);
+        if (ok && !url.trimmed().isEmpty()) {
+            m_wifiStreamUrl = url.trimmed();
+            m_cameraSource = 3;
+            stopUsbCamera();
+            startWifiCamera(m_wifiStreamUrl);
+        }
+    } else if (chosen == offAct) {
+        m_cameraSource = 0;
+        stopUsbCamera();
+        stopWifiCamera();
+        m_pBtnCamDropdown->setText(QStringLiteral("CAM: OFF ▾"));
+        m_pBtnCamDropdown->setChecked(false);
+    } else if (chosen == cam1Act || chosen == cam2Act) {
+        m_cameraSource = (chosen == cam1Act) ? 1 : 2;
+        stopWifiCamera();
+        startUsbCamera(m_cameraSource - 1); // Index 0 = Built-in/USB 1, Index 1 = USB 2
+        m_pBtnCamDropdown->setText(m_cameraSource == 1 ? QStringLiteral("CAM: USB 1 ▾") : QStringLiteral("CAM: USB 2 ▾"));
+        m_pBtnCamDropdown->setChecked(true);
+    } else if (chosen == wifiAct) {
+        if (m_wifiStreamUrl.isEmpty()) {
+            m_wifiStreamUrl = QStringLiteral("http://192.168.0");
+        }
+        m_cameraSource = 3;
+        stopUsbCamera();
+        startWifiCamera(m_wifiStreamUrl);
+        m_pBtnCamDropdown->setText(QStringLiteral("CAM: WI-FI ▾"));
+        m_pBtnCamDropdown->setChecked(true);
+    }
+    update();
+});
 
     // 5. Video Canvas Right-Click Menu (blocks Mixxx generic menu on the video screen)
     bindMenu(this, [this](QMenu& menu) {
