@@ -538,87 +538,63 @@ void MasterVideoWidget::buildQuickToolbar() {
     m_pBtnRec->setStyleSheet(QStringLiteral(
             "QPushButton:checked { background-color: #D00000; color: #FFFFFF; border-color: #FF4D4D; }"));
 
-    m_pTransitionDropdown = new QComboBox(m_pToolbarContainer);
-    m_pTransitionDropdown->setFocusPolicy(Qt::NoFocus);
-    m_pTransitionDropdown->addItem(QStringLiteral("Trans: Mix ▾"), static_cast<int>(TransitionMode::Mix));
-    m_pTransitionDropdown->addItem(QStringLiteral("Trans: Wipe H ▾"), static_cast<int>(TransitionMode::WipeHorizontal));
-    m_pTransitionDropdown->addItem(QStringLiteral("Trans: Wipe V ▾"), static_cast<int>(TransitionMode::WipeVertical));
-    m_pTransitionDropdown->addItem(QStringLiteral("Trans: Cut ▾"), static_cast<int>(TransitionMode::Cut));
-    m_pTransitionDropdown->addItem(QStringLiteral("Trans: Zoom ▾"), static_cast<int>(TransitionMode::Zoom));
-    m_pTransitionDropdown->addItem(QStringLiteral("Option: Cue Preview"), 100);
-    m_pTransitionDropdown->addItem(QStringLiteral("Option: Auto Play"), 101);
-    m_pTransitionDropdown->addItem(QStringLiteral("Option: Random Trans"), 102);
-    m_pTransitionDropdown->addItem(QStringLiteral("Option: Beat Sync"), 103);
+    // Replace QComboBox m_pTransitionDropdown with QPushButton:
+m_pBtnTransitionDropdown = new QPushButton(QStringLiteral("Trans: Mix ▾"), m_pToolbarContainer);
+m_pBtnTransitionDropdown->setFocusPolicy(Qt::NoFocus);
 
-    m_pBtnFadeNow = new QPushButton(QStringLiteral("FADE"), m_pToolbarContainer);
-    m_pBtnFadeNow->setFocusPolicy(Qt::NoFocus);
-    m_pBtnFadeNow->setToolTip(QStringLiteral("Select Mix/Fade transition mode for hardware crossfader"));
+connect(m_pBtnTransitionDropdown, &QPushButton::clicked, this, [this]() {
+    QMenu menu(this);
+    menu.setStyleSheet(QStringLiteral(
+            "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
+            "QMenu::item { padding: 5px 14px; }"
+            "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }"));
 
-    m_pBtnProjector = new QPushButton(QStringLiteral("PHOENIX OUT"), m_pToolbarContainer);
-    m_pBtnProjector->setCheckable(true);
-    m_pBtnProjector->setFocusPolicy(Qt::NoFocus);
+    QAction* mixAct = menu.addAction(QStringLiteral("Trans: Mix"));
+    QAction* wipeHAct = menu.addAction(QStringLiteral("Trans: Wipe H"));
+    QAction* wipeVAct = menu.addAction(QStringLiteral("Trans: Wipe V"));
+    QAction* cutAct = menu.addAction(QStringLiteral("Trans: Cut"));
+    QAction* zoomAct = menu.addAction(QStringLiteral("Trans: Zoom"));
+    menu.addSeparator();
+    QAction* cueAct = menu.addAction(QStringLiteral("Option: Cue Preview"));
+    QAction* autoAct = menu.addAction(QStringLiteral("Option: Auto Play"));
+    QAction* randAct = menu.addAction(QStringLiteral("Option: Random Trans"));
+    QAction* beatAct = menu.addAction(QStringLiteral("Option: Beat Sync"));
 
-    row1->addWidget(m_pBtnRec, 1);
-    row1->addWidget(m_pTransitionDropdown, 3);
-    row1->addWidget(m_pBtnFadeNow, 1);
-    row1->addWidget(m_pBtnProjector, 2);
+    cueAct->setCheckable(true);  cueAct->setChecked(m_cuePreviewEnabled);
+    autoAct->setCheckable(true); autoAct->setChecked(m_autoPlayEnabled);
+    randAct->setCheckable(true); randAct->setChecked(m_randomTransEnabled);
+    beatAct->setCheckable(true); beatAct->setChecked(m_beatSyncEnabled);
 
-    // --- ROW 2 ---
-    QHBoxLayout* row2 = new QHBoxLayout();
-    row2->setSpacing(4);
+    QAction* chosen = menu.exec(m_pBtnTransitionDropdown->mapToGlobal(
+            QPoint(0, m_pBtnTransitionDropdown->height())));
+    if (!chosen) return;
 
-    m_pBtnCamDropdown = new QPushButton(QStringLiteral("CAM: OFF ▾"), m_pToolbarContainer);
-    m_pBtnCamDropdown->setCheckable(true);
-    m_pBtnCamDropdown->setFocusPolicy(Qt::NoFocus);
-
-    m_pBtnLowerThird = new QPushButton(QStringLiteral("LOWER 3RD"), m_pToolbarContainer);
-    m_pBtnLowerThird->setCheckable(true);
-    m_pBtnLowerThird->setFocusPolicy(Qt::NoFocus);
-    m_pBtnLowerThird->setToolTip(QStringLiteral("Toggle Lower Third banner (Right-click to edit text)"));
-
-    m_pBtnOverlay = new QPushButton(QStringLiteral("OVERLAY"), m_pToolbarContainer);
-    m_pBtnOverlay->setCheckable(true);
-    m_pBtnOverlay->setFocusPolicy(Qt::NoFocus);
-    m_pBtnOverlay->setToolTip(QStringLiteral("Toggle Visual Overlay layer"));
-
-    m_pBtnRgbSplash = new QPushButton(QStringLiteral("RGB SPLASH"), m_pToolbarContainer);
-    m_pBtnRgbSplash->setCheckable(true);
-    m_pBtnRgbSplash->setFocusPolicy(Qt::NoFocus);
-    m_pBtnRgbSplash->setToolTip(QStringLiteral("Full-screen multi-color LED billboard text splash (Right-click to edit text)"));
-
-    row2->addWidget(m_pBtnCamDropdown, 2);
-    row2->addWidget(m_pBtnLowerThird, 2);
-    row2->addWidget(m_pBtnOverlay, 2);
-    row2->addWidget(m_pBtnRgbSplash, 2);
-
-    mainLayout->addLayout(row1);
-    mainLayout->addLayout(row2);
-
-    connect(m_pBtnRec, &QPushButton::toggled, this, [this](bool checked) {
-        m_isRecording = checked;
-        update();
-    });
-
-    connect(m_pTransitionDropdown, QOverload<int>::of(&QComboBox::activated), this, [this](int index) {
-        int code = m_pTransitionDropdown->itemData(index).toInt();
-        if (code >= 0 && code <= 4) {
-            setTransitionMode(static_cast<TransitionMode>(code));
-        } else if (code == 100) {
-            m_cueTransition = !m_cueTransition;
-            if (m_pCueTransitionControl) m_pCueTransitionControl->set(m_cueTransition ? 1.0 : 0.0);
-        } else if (code == 101) {
-            m_autoPlayEnabled = !m_autoPlayEnabled;
-            if (m_pAutoPlayControl) m_pAutoPlayControl->set(m_autoPlayEnabled ? 1.0 : 0.0);
-        } else if (code == 102) {
-            m_randomTransition = !m_randomTransition;
-            if (m_pRandomTransitionControl) m_pRandomTransitionControl->set(m_randomTransition ? 1.0 : 0.0);
-        } else if (code == 103) {
-            m_beatSyncEnabled = !m_beatSyncEnabled;
-            if (m_pBeatSyncControl) m_pBeatSyncControl->set(m_beatSyncEnabled ? 1.0 : 0.0);
-        }
-        syncToolbarStates();
-        update();
-    });
+    if (chosen == mixAct) {
+        m_transitionMode = TransitionMode::Mix;
+        m_pBtnTransitionDropdown->setText(QStringLiteral("Trans: Mix ▾"));
+    } else if (chosen == wipeHAct) {
+        m_transitionMode = TransitionMode::WipeHorizontal;
+        m_pBtnTransitionDropdown->setText(QStringLiteral("Trans: Wipe H ▾"));
+    } else if (chosen == wipeVAct) {
+        m_transitionMode = TransitionMode::WipeVertical;
+        m_pBtnTransitionDropdown->setText(QStringLiteral("Trans: Wipe V ▾"));
+    } else if (chosen == cutAct) {
+        m_transitionMode = TransitionMode::Cut;
+        m_pBtnTransitionDropdown->setText(QStringLiteral("Trans: Cut ▾"));
+    } else if (chosen == zoomAct) {
+        m_transitionMode = TransitionMode::Zoom;
+        m_pBtnTransitionDropdown->setText(QStringLiteral("Trans: Zoom ▾"));
+    } else if (chosen == cueAct) {
+        m_cuePreviewEnabled = cueAct->isChecked();
+    } else if (chosen == autoAct) {
+        m_autoPlayEnabled = autoAct->isChecked();
+    } else if (chosen == randAct) {
+        m_randomTransEnabled = randAct->isChecked();
+    } else if (chosen == beatAct) {
+        m_beatSyncEnabled = beatAct->isChecked();
+    }
+    update();
+});
 
         // 1. FADE button: Select Mix/Fade transition mode (waits for hardware crossfader)
     connect(m_pBtnFadeNow, &QPushButton::clicked, this, [this]() {
