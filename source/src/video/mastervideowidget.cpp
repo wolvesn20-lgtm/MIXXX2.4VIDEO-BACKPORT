@@ -385,14 +385,14 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         });
     };
 
-    bindMenu(m_pBtnCamDropdown, populateCamMenu);
+        bindMenu(m_pBtnCamDropdown, populateCamMenu);
     connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this, populateCamMenu]() {
         QMenu camMenu(this);
         populateCamMenu(camMenu);
         camMenu.exec(m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
     });
-}
-        // 5. Video Canvas Right-Click Menu (blocks Mixxx generic menu on the video screen)
+
+    // 5. Video Canvas Right-Click Menu (blocks Mixxx generic menu on the video screen)
     bindMenu(this, [this](QMenu& menu) {
         menu.addAction(QStringLiteral("Edit Lower Third Text..."), this, &MasterVideoWidget::editLowerThirdText);
         menu.addAction(QStringLiteral("Edit Splash Billboard Text..."), this, &MasterVideoWidget::editSplashText);
