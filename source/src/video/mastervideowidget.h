@@ -177,7 +177,7 @@ class MasterVideoWidget : public QWidget {
     double m_autoFadeTarget{1.0};
 
     QWidget* m_pToolbarContainer{nullptr};
-    QComboBox* m_pTransitionDropdown{nullptr};
+    QPushButton* m_pBtnTransitionDropdown{nullptr};
     QPushButton* m_pBtnFadeNow{nullptr};
     QPushButton* m_pBtnProjector{nullptr};
     QPushButton* m_pBtnRec{nullptr};
