@@ -306,35 +306,160 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
             bool ok = false;
             QFont f = QFontDialog::getFont(&ok, QFont(m_overlayFontFamily, 16), this);
             if (ok) { m_overlayFontFamily = f.family(); update(); }
-        });
-        menu.addAction(QStringLiteral("Choose Watermark Color..."), [this]() {
-            QColor c = QColorDialog::getColor(m_overlayColor, this);
-            if (c.isValid()) { m_overlayColor = c; update(); }
-        });
-        QMenu* scaleMenu = menu.addMenu(QStringLiteral("Watermark Scale"));
-        for (double s : {0.75, 1.0, 1.35, 1.75}) {
-            scaleMenu->addAction(QStringLiteral("%1%").arg(qRound(s * 100)), [this, s]() { m_overlayScale = s; update(); });
+void MasterVideoWidget::setupUniqueButtonContextMenus() {
+    auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
+        if (!btn) {
+            return;
         }
-        QMenu* posMenu = menu.addMenu(QStringLiteral("Watermark Position"));
-        posMenu->addAction(QStringLiteral("Top Right"), [this]() { m_overlayTextPos = QPointF(0.72, 0.06); update(); });
-        posMenu->addAction(QStringLiteral("Top Left"), [this]() { m_overlayTextPos = QPointF(0.04, 0.06); update(); });
-        posMenu->addAction(QStringLiteral("Bottom Right"), [this]() { m_overlayTextPos = QPointF(0.72, 0.85); update(); });
-        posMenu->addAction(QStringLiteral("Center"), [this]() { m_overlayTextPos = QPointF(0.38, 0.45); update(); });
+        btn->setContextMenuPolicy(Qt::CustomContextMenu);
+        // Disconnect any previous connections so re-building never duplicates menus
+        QObject::disconnect(btn, &QWidget::customContextMenuRequested, nullptr, nullptr);
+        QObject::connect(btn, &QWidget::customContextMenuRequested, btn, [btn, handler](const QPoint& pos) {
+            handler(btn->mapToGlobal(pos));
+        });
+    };
+
+    const QString menuStyle = QStringLiteral(
+            "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
+            "QMenu::item { padding: 5px 14px; }"
+            "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }");
+
+    // --- ROW 1 BUTTONS ---
+
+    // 1. ● REC: Choose Output Folder / Resolution
+    bindRightClick(m_pBtnRec, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu;
+        menu.setStyleSheet(menuStyle);
+        QAction* openFolderAct = menu.addAction(QStringLiteral("Open Recordings Folder"));
+        QAction* res720Act = menu.addAction(QStringLiteral("Resolution: 1280x720 (HD)"));
+        QAction* res1080Act = menu.addAction(QStringLiteral("Resolution: 1920x1080 (Full HD)"));
+        QAction* chosen = menu.exec(globalPos);
+        if (chosen == openFolderAct) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(
+                    QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)));
+        } else if (chosen == res720Act) {
+            m_recWidth = 1280; m_recHeight = 720;
+        } else if (chosen == res1080Act) {
+            m_recWidth = 1920; m_recHeight = 1080;
+        }
     });
 
-    // 3. RGB SPLASH Right-Click Menu
-    bindMenu(m_pBtnRgbSplash, [this](QMenu& menu) {
-        menu.addAction(QStringLiteral("Edit Billboard Message..."), this, &MasterVideoWidget::editSplashText);
-        menu.addAction(QStringLiteral("Choose Billboard Font..."), [this]() {
-            bool ok = false;
-            QFont f = QFontDialog::getFont(&ok, QFont(m_rgbSplashFontFamily, 18), this);
-            if (ok) { m_rgbSplashFontFamily = f.family(); update(); }
-        });
-        QMenu* scaleMenu = menu.addMenu(QStringLiteral("LED Matrix Density / Scale"));
-        scaleMenu->addAction(QStringLiteral("Fine LEDs (High Res)"), [this]() { m_rgbSplashScale = 1.4; update(); });
-        scaleMenu->addAction(QStringLiteral("Standard LEDs"), [this]() { m_rgbSplashScale = 1.0; update(); });
-        scaleMenu->addAction(QStringLiteral("Chunky Club LEDs"), [this]() { m_rgbSplashScale = 0.7; update(); });
+    // 2. TRANSITION: Quick Reset to Mix
+    bindRightClick(m_pBtnTransitionDropdown, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu;
+        menu.setStyleSheet(menuStyle);
+        QAction* resetAct = menu.addAction(QStringLiteral("Reset Transition to Mix"));
+        if (menu.exec(globalPos) == resetAct) {
+            m_transitionMode = TransitionMode::Mix;
+            m_pBtnTransitionDropdown->setText(QStringLiteral("Trans: Mix ▾"));
+            update();
+        }
     });
+
+    // 3. FADE: Toggle Auto-Fade Duration (1s / 2s / 4s)
+    bindRightClick(m_pBtnFadeNow, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu;
+        menu.setStyleSheet(menuStyle);
+        QAction* f1 = menu.addAction(QStringLiteral("Auto-Fade Speed: 1.0s"));
+        QAction* f2 = menu.addAction(QStringLiteral("Auto-Fade Speed: 2.0s"));
+        QAction* f4 = menu.addAction(QStringLiteral("Auto-Fade Speed: 4.0s"));
+        QAction* chosen = menu.exec(globalPos);
+        if (chosen == f1) m_fadeDurationMs = 1000;
+        else if (chosen == f2) m_fadeDurationMs = 2000;
+        else if (chosen == f4) m_fadeDurationMs = 4000;
+    });
+
+    // 4. PHOENIX OUT: Toggle Fullscreen / Pin Toolbar
+    bindRightClick(m_pBtnProjector, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu;
+        menu.setStyleSheet(menuStyle);
+        QAction* pinAct = menu.addAction(QStringLiteral("Pin Quick Toolbar"));
+        pinAct->setCheckable(true);
+        pinAct->setChecked(m_toolbarPinned);
+        if (menu.exec(globalPos) == pinAct) {
+            m_toolbarPinned = pinAct->isChecked();
+        }
+    });
+
+    // --- ROW 2 BUTTONS ---
+
+    // 5. CAM: Set Wi-Fi URL & Toggle PiP
+    bindRightClick(m_pBtnCamDropdown, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu;
+        menu.setStyleSheet(menuStyle);
+        QAction* urlAct = menu.addAction(QStringLiteral("Set Wi-Fi Stream URL..."));
+        QAction* pipAct = menu.addAction(QStringLiteral("Picture-in-Picture (PiP) Mode"));
+        pipAct->setCheckable(true);
+        pipAct->setChecked(m_cameraPipMode);
+        QAction* chosen = menu.exec(globalPos);
+        if (chosen == urlAct) {
+            bool ok = false;
+            QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera Stream"),
+                    QStringLiteral("MJPEG URL (e.g. http://192.168.0):"),
+                    QLineEdit::Normal, m_wifiStreamUrl, &ok);
+            if (ok && !url.trimmed().isEmpty()) {
+                m_wifiStreamUrl = url.trimmed();
+                m_cameraSource = 3;
+                stopUsbCamera();
+                startWifiCamera(m_wifiStreamUrl);
+                m_pBtnCamDropdown->setText(QStringLiteral("CAM: WI-FI ▾"));
+                m_pBtnCamDropdown->setChecked(true);
+                update();
+            }
+        } else if (chosen == pipAct) {
+            m_cameraPipMode = pipAct->isChecked();
+            update();
+        }
+    });
+
+    // 6. LOWER 3RD: Edit Lower Third Text
+    bindRightClick(m_pBtnLowerThird, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu;
+        menu.setStyleSheet(menuStyle);
+        QAction* editAct = menu.addAction(QStringLiteral("Edit Lower Third Text..."));
+        if (menu.exec(globalPos) == editAct) {
+            editLowerThirdText();
+        }
+    });
+
+    // 7. OVERLAY: Select Overlay Image / Reset Position
+    bindRightClick(m_pBtnOverlay, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu;
+        menu.setStyleSheet(menuStyle);
+        QAction* loadAct = menu.addAction(QStringLiteral("Load Overlay Image..."));
+        QAction* resetPosAct = menu.addAction(QStringLiteral("Reset Overlay Position"));
+        QAction* chosen = menu.exec(globalPos);
+        if (chosen == loadAct) {
+            QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Select Overlay Image"),
+                    QString(), QStringLiteral("Images (*.png *.jpg *.webp)"));
+            if (!file.isEmpty()) {
+                m_overlayPixmap.load(file);
+                m_pBtnOverlay->setChecked(true);
+                update();
+            }
+        } else if (chosen == resetPosAct) {
+            m_overlayPos = QPointF(0.05, 0.05);
+            update();
+        }
+    });
+
+    // 8. RGB SPLASH: Edit RGB Billboard Text
+    bindRightClick(m_pBtnRgbSplash, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu;
+        menu.setStyleSheet(menuStyle);
+        QAction* editAct = menu.addAction(QStringLiteral("Edit RGB Splash Text..."));
+        if (menu.exec(globalPos) == editAct) {
+            bool ok = false;
+            QString txt = QInputDialog::getText(this, QStringLiteral("RGB Splash Text"),
+                    QStringLiteral("Enter LED Splash Message:"), QLineEdit::Normal, m_rgbSplashText, &ok);
+            if (ok && !txt.isEmpty()) {
+                m_rgbSplashText = txt;
+                m_pBtnRgbSplash->setChecked(true);
+                update();
+            }
+        }
+    });
+}
 
     // Left-click: Camera Source Switcher
 connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this]() {
