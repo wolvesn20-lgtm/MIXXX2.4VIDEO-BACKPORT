@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QByteArray>
+#include <QCamera>
+#include <QCameraImageCapture>
 #include <QColor>
 #include <QComboBox>
 #include <QContextMenuEvent>
@@ -12,6 +14,7 @@
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPointF>
+#include <QProcess>
 #include <QPushButton>
 #include <QRect>
 #include <QResizeEvent>
@@ -68,6 +71,7 @@ class MasterVideoWidget : public QWidget {
     void triggerAutoTransition();
     void editSplashText();
     void editLowerThirdText();
+    void startUsbCamera(int deviceIndex);
     void startWifiCamera(const QString& streamUrl);
     void stopCameraDevice();
 
@@ -121,21 +125,28 @@ class MasterVideoWidget : public QWidget {
     bool m_randomTransition{false};
     bool m_beatSyncEnabled{false};
 
-    // --- Wi-Fi Camera State ---
-    int m_cameraSource{0}; // 0 = Off, 1 = Wi-Fi Stream Active
+    // --- Camera State (0 = Off, 1 = USB/Built-in 1, 2 = USB 2, 3 = Wi-Fi Stream) ---
+    int m_cameraSource{0};
     bool m_cameraPipMode{false};
+    QCamera* m_pUsbCamera{nullptr};
+    QCameraImageCapture* m_pUsbImageCapture{nullptr};
+    QTimer* m_pUsbCaptureTimer{nullptr};
     QNetworkAccessManager* m_pNetManager{nullptr};
     QNetworkReply* m_pWifiCamReply{nullptr};
     QByteArray m_mjpegBuffer;
-    QString m_wifiCamUrl{QStringLiteral("http://192.168.43")};
+    QString m_wifiCamUrl{QStringLiteral("http://192.168.0")};
     QImage m_latestCameraFrame;
 
-    // --- REC State ---
+    // --- REC State (FFmpeg Pipe) ---
     bool m_isRecording{false};
+    QProcess* m_pFfmpegProcess{nullptr};
+    QString m_recordingOutputPath;
+    int m_recWidth{1280};
+    int m_recHeight{720};
 
     // --- Lower Third State & Styling ---
     bool m_lowerThirdEnabled{false};
-    int m_lowerThirdStyle{0}; // 0 = Phoenix Bar, 1 = Club Pill, 2 = Minimal Line, 3 = Neon Box
+    int m_lowerThirdStyle{0};
     QString m_lowerThirdTitle{QStringLiteral("PHOENIX LIVE")};
     QString m_lowerThirdSubtitle{QStringLiteral("The Night Wolves Ent")};
     QString m_lowerThirdFontFamily{QStringLiteral("Arial Black")};
@@ -176,7 +187,9 @@ class MasterVideoWidget : public QWidget {
     double m_autoFadeStart{0.0};
     double m_autoFadeTarget{1.0};
 
-    QWidget* m_pToolbarContainer{nullptr};
+    // --- Split Pillar-Box Toolbars ---
+    QWidget* m_pLeftToolbar{nullptr};
+    QWidget* m_pRightToolbar{nullptr};
     QPushButton* m_pBtnTransitionDropdown{nullptr};
     QPushButton* m_pBtnFadeNow{nullptr};
     QPushButton* m_pBtnProjector{nullptr};
