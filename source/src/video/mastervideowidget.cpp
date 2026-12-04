@@ -891,28 +891,196 @@ connect(m_pBtnTransitionDropdown, &QPushButton::clicked, this, [this]() {
 
     connect(m_pBtnProjector, &QPushButton::clicked, this, &MasterVideoWidget::toggleProjectorWindow);
 
-    // 2. LOWER 3RD, OVERLAY, RGB SPLASH toggles
+void MasterVideoWidget::buildQuickToolbar() {
+    const QString panelStyle = QStringLiteral(
+            "QWidget { background-color: rgba(15, 15, 20, 210); border: 1px solid #2A2A35; border-radius: 5px; }"
+            "QPushButton { background-color: #121218; color: #EAEAEF; border: 1px solid #3C3C48; "
+            "border-radius: 3px; font-size: 9px; font-weight: bold; padding: 3px 4px; min-height: 20px; }"
+            "QPushButton:checked { background-color: #E85D04; color: #FFFFFF; border-color: #FF9E00; }"
+            "QPushButton:hover { border-color: #FF9E00; }");
+
+    m_pLeftToolbar = new QWidget(this);
+    m_pLeftToolbar->setStyleSheet(panelStyle);
+    QVBoxLayout* leftLayout = new QVBoxLayout(m_pLeftToolbar);
+    leftLayout->setContentsMargins(4, 5, 4, 5);
+    leftLayout->setSpacing(4);
+
+    m_pRightToolbar = new QWidget(this);
+    m_pRightToolbar->setStyleSheet(panelStyle);
+    QVBoxLayout* rightLayout = new QVBoxLayout(m_pRightToolbar);
+    rightLayout->setContentsMargins(4, 5, 4, 5);
+    rightLayout->setSpacing(4);
+
+    // --- LEFT COLUMN: Recording, Transitions & Output ---
+    m_pBtnRec = new QPushButton(QStringLiteral("● REC"), m_pLeftToolbar);
+    m_pBtnRec->setCheckable(true);
+    m_pBtnRec->setFocusPolicy(Qt::NoFocus);
+    m_pBtnRec->setStyleSheet(QStringLiteral(
+            "QPushButton:checked { background-color: #D00000; color: #FFFFFF; border-color: #FF4D4D; }"));
+
+    m_pBtnTransitionDropdown = new QPushButton(QStringLiteral("Trans: Mix ▾"), m_pLeftToolbar);
+    m_pBtnTransitionDropdown->setFocusPolicy(Qt::NoFocus);
+
+    m_pBtnFadeNow = new QPushButton(QStringLiteral("FADE"), m_pLeftToolbar);
+    m_pBtnFadeNow->setFocusPolicy(Qt::NoFocus);
+
+    m_pBtnProjector = new QPushButton(QStringLiteral("PHOENIX OUT"), m_pLeftToolbar);
+    m_pBtnProjector->setCheckable(true);
+    m_pBtnProjector->setFocusPolicy(Qt::NoFocus);
+
+    leftLayout->addWidget(m_pBtnRec);
+    leftLayout->addWidget(m_pBtnTransitionDropdown);
+    leftLayout->addWidget(m_pBtnFadeNow);
+    leftLayout->addWidget(m_pBtnProjector);
+    leftLayout->addStretch();
+
+    // --- RIGHT COLUMN: Camera & Visual Layers ---
+    m_pBtnCamDropdown = new QPushButton(QStringLiteral("CAM: OFF ▾"), m_pRightToolbar);
+    m_pBtnCamDropdown->setCheckable(true);
+    m_pBtnCamDropdown->setFocusPolicy(Qt::NoFocus);
+
+    m_pBtnLowerThird = new QPushButton(QStringLiteral("LOWER 3RD"), m_pRightToolbar);
+    m_pBtnLowerThird->setCheckable(true);
+    m_pBtnLowerThird->setFocusPolicy(Qt::NoFocus);
+
+    m_pBtnOverlay = new QPushButton(QStringLiteral("OVERLAY"), m_pRightToolbar);
+    m_pBtnOverlay->setCheckable(true);
+    m_pBtnOverlay->setFocusPolicy(Qt::NoFocus);
+
+    m_pBtnRgbSplash = new QPushButton(QStringLiteral("RGB SPLASH"), m_pRightToolbar);
+    m_pBtnRgbSplash->setCheckable(true);
+    m_pBtnRgbSplash->setFocusPolicy(Qt::NoFocus);
+
+    rightLayout->addWidget(m_pBtnCamDropdown);
+    rightLayout->addWidget(m_pBtnLowerThird);
+    rightLayout->addWidget(m_pBtnOverlay);
+    rightLayout->addWidget(m_pBtnRgbSplash);
+    rightLayout->addStretch();
+
+    // --- SIGNALS ---
+
+    // 1. ● REC (FFmpeg Pipe)
+    connect(m_pBtnRec, &QPushButton::toggled, this, [this](bool checked) {
+        if (checked) {
+            QString timestamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"));
+            QString dir = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+            m_recordingOutputPath = dir + QStringLiteral("/Mixxx_Video_") + timestamp + QStringLiteral(".mp4");
+
+            m_pFfmpegProcess = new QProcess(this);
+            QStringList args;
+            args << QStringLiteral("-y")
+                 << QStringLiteral("-f") << QStringLiteral("rawvideo")
+                 << QStringLiteral("-pix_fmt") << QStringLiteral("rgba")
+                 << QStringLiteral("-s") << QStringLiteral("%1x%2").arg(m_recWidth).arg(m_recHeight)
+                 << QStringLiteral("-r") << QStringLiteral("30")
+                 << QStringLiteral("-i") << QStringLiteral("-")
+                 << QStringLiteral("-c:v") << QStringLiteral("libx264")
+                 << QStringLiteral("-preset") << QStringLiteral("ultrafast")
+                 << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p")
+                 << m_recordingOutputPath;
+
+            m_pFfmpegProcess->start(QStringLiteral("ffmpeg"), args);
+            if (!m_pFfmpegProcess->waitForStarted(2000)) {
+                qWarning() << "[PhoenixVJ] Failed to start ffmpeg recording process.";
+                delete m_pFfmpegProcess;
+                m_pFfmpegProcess = nullptr;
+                m_pBtnRec->setChecked(false);
+                m_isRecording = false;
+                return;
+            }
+            m_isRecording = true;
+        } else {
+            m_isRecording = false;
+            if (m_pFfmpegProcess) {
+                m_pFfmpegProcess->closeWriteChannel();
+                m_pFfmpegProcess->waitForFinished(3000);
+                delete m_pFfmpegProcess;
+                m_pFfmpegProcess = nullptr;
+            }
+        }
+        update();
+    });
+
+    // 2. Transition Menu (Top-level QMenu so Zoom -> Beat Sync are all clickable)
+    connect(m_pBtnTransitionDropdown, &QPushButton::clicked, this, [this]() {
+        QMenu menu(this);
+        menu.setStyleSheet(QStringLiteral(
+                "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
+                "QMenu::item { padding: 5px 14px; }"
+                "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }"));
+
+        QAction* mixAct = menu.addAction(QStringLiteral("Trans: Mix"));
+        QAction* wipeHAct = menu.addAction(QStringLiteral("Trans: Wipe H"));
+        QAction* wipeVAct = menu.addAction(QStringLiteral("Trans: Wipe V"));
+        QAction* cutAct = menu.addAction(QStringLiteral("Trans: Cut"));
+        QAction* zoomAct = menu.addAction(QStringLiteral("Trans: Zoom"));
+        QAction* lumaAct = menu.addAction(QStringLiteral("Trans: Luma Fade"));
+        QAction* slideAct = menu.addAction(QStringLiteral("Trans: Slide Push"));
+        QAction* glitchAct = menu.addAction(QStringLiteral("Trans: RGB Glitch"));
+        menu.addSeparator();
+        QAction* cueAct = menu.addAction(QStringLiteral("Option: Cue Preview"));
+        QAction* autoAct = menu.addAction(QStringLiteral("Option: Auto Play"));
+        QAction* randAct = menu.addAction(QStringLiteral("Option: Random Trans"));
+        QAction* beatAct = menu.addAction(QStringLiteral("Option: Beat Sync"));
+
+        cueAct->setCheckable(true);  cueAct->setChecked(m_cueTransition);
+        autoAct->setCheckable(true); autoAct->setChecked(m_autoPlayEnabled);
+        randAct->setCheckable(true); randAct->setChecked(m_randomTransition);
+        beatAct->setCheckable(true); beatAct->setChecked(m_beatSyncEnabled);
+
+        QAction* chosen = menu.exec(m_pBtnTransitionDropdown->mapToGlobal(
+                QPoint(0, m_pBtnTransitionDropdown->height())));
+        if (!chosen) return;
+
+        if (chosen == mixAct) setTransitionMode(TransitionMode::Mix);
+        else if (chosen == wipeHAct) setTransitionMode(TransitionMode::WipeHorizontal);
+        else if (chosen == wipeVAct) setTransitionMode(TransitionMode::WipeVertical);
+        else if (chosen == cutAct) setTransitionMode(TransitionMode::Cut);
+        else if (chosen == zoomAct) setTransitionMode(TransitionMode::Zoom);
+        else if (chosen == lumaAct) setTransitionMode(TransitionMode::LumaFade);
+        else if (chosen == slideAct) setTransitionMode(TransitionMode::SlidePush);
+        else if (chosen == glitchAct) setTransitionMode(TransitionMode::RgbGlitch);
+        else if (chosen == cueAct) {
+            m_cueTransition = cueAct->isChecked();
+            if (m_pCueTransitionControl) m_pCueTransitionControl->set(m_cueTransition ? 1.0 : 0.0);
+        } else if (chosen == autoAct) {
+            m_autoPlayEnabled = autoAct->isChecked();
+            if (m_pAutoPlayControl) m_pAutoPlayControl->set(m_autoPlayEnabled ? 1.0 : 0.0);
+        } else if (chosen == randAct) {
+            m_randomTransition = randAct->isChecked();
+            if (m_pRandomTransitionControl) m_pRandomTransitionControl->set(m_randomTransition ? 1.0 : 0.0);
+        } else if (chosen == beatAct) {
+            m_beatSyncEnabled = beatAct->isChecked();
+            if (m_pBeatSyncControl) m_pBeatSyncControl->set(m_beatSyncEnabled ? 1.0 : 0.0);
+        }
+        syncToolbarStates();
+        update();
+    });
+
+    // 3. FADE Button
+    connect(m_pBtnFadeNow, &QPushButton::clicked, this, &MasterVideoWidget::triggerAutoTransition);
+
+    // 4. PHOENIX OUT Projector Toggle
+    connect(m_pBtnProjector, &QPushButton::clicked, this, &MasterVideoWidget::toggleProjectorWindow);
+
+    // 5. Layer Toggles
     connect(m_pBtnLowerThird, &QPushButton::toggled, this, [this](bool checked) {
         m_lowerThirdEnabled = checked;
         if (m_pLowerThirdControl) m_pLowerThirdControl->set(checked ? 1.0 : 0.0);
         update();
     });
-
     connect(m_pBtnOverlay, &QPushButton::toggled, this, [this](bool checked) {
         m_overlayEnabled = checked;
         if (m_pOverlayControl) m_pOverlayControl->set(checked ? 1.0 : 0.0);
         update();
     });
-
     connect(m_pBtnRgbSplash, &QPushButton::toggled, this, [this](bool checked) {
         m_rgbSplashEnabled = checked;
         if (m_pRgbSplashControl) m_pRgbSplashControl->set(checked ? 1.0 : 0.0);
         update();
     });
 
-    // 3. Install all right-click (and Wi-Fi Camera left/right-click) menus
     setupUniqueButtonContextMenus();
-
     syncToolbarStates();
     updateToolbarGeometry();
 }
