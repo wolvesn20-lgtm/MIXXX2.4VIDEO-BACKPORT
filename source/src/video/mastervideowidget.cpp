@@ -542,7 +542,7 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
         return;
     }
 
-    // Auto-append /video if user only typed IP:port (e.g. http://192.168.0.43:8080)
+        // Auto-append /video if user only typed IP:port (e.g. http://192.168.0.43:8080)
     if (parsedUrl.path().isEmpty() || parsedUrl.path() == QStringLiteral("/")) {
         if (parsedUrl.port() == 4747) {
             parsedUrl.setPath(QStringLiteral("/mjpegfeed"));
@@ -551,8 +551,8 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
                 parsedUrl.setPort(8080);
             }
             parsedUrl.setPath(QStringLiteral("/video"));
-        }
-    }
+        } // <--- 1. Closes the 'else {' block
+    }     // <--- 2. Closes the outer 'if (parsedUrl.path().isEmpty() ...)' block
 
     m_wifiCamUrl = parsedUrl.toString();
     m_mjpegBuffer.clear();
