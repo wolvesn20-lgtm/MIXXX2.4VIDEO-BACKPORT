@@ -302,10 +302,14 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
             QString t = QInputDialog::getText(this, QStringLiteral("Watermark Text"), QStringLiteral("Text:"), QLineEdit::Normal, m_overlayText, &ok);
             if (ok && !t.trimmed().isEmpty()) { m_overlayText = t.trimmed(); m_overlayStyle = 2; setOverlayActive(true); }
         });
-        menu.addAction(QStringLiteral("Choose Watermark Font..."), [this]() {
+                menu.addAction(QStringLiteral("Choose Watermark Font..."), [this]() {
             bool ok = false;
             QFont f = QFontDialog::getFont(&ok, QFont(m_overlayFontFamily, 16), this);
             if (ok) { m_overlayFontFamily = f.family(); update(); }
+        });
+    });
+}
+
 void MasterVideoWidget::setupUniqueButtonContextMenus() {
     auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
         if (!btn) {
