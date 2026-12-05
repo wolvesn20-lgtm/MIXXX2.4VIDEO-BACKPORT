@@ -1,7 +1,7 @@
 #pragma once
 
 #include <QByteArray>
-#include <QCamera>
+#include <QtMultimedia/QCamera>
 #include <QCameraImageCapture>
 #include <QColor>
 #include <QComboBox>
