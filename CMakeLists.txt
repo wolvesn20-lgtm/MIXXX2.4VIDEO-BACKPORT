@@ -2637,7 +2637,10 @@ if(QT_EXTRA_COMPONENTS)
     target_link_libraries(mixxx-lib PUBLIC Qt${QT_VERSION_MAJOR}::${COMPONENT})
   endforeach()
 endif()
-
+target_include_directories(mixxx-lib PUBLIC
+  ${Qt5Multimedia_INCLUDE_DIRS}
+  ${Qt5MultimediaWidgets_INCLUDE_DIRS}
+)
 if(QT6)
   set(QT_QML_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml)
   set_target_properties(mixxx-lib PROPERTIES AUTOMOC ON)
