@@ -564,7 +564,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
                 setOverlayActive(true);
             }
         });
-        menu.addAction(QStringLiteral("Choose Watermark Font..."), [this]() {
+                menu.addAction(QStringLiteral("Choose Watermark Font..."), [this]() {
             bool ok = false;
             QFont f = QFontDialog::getFont(&ok, QFont(m_overlayFontFamily, 16), this);
             if (ok) {
@@ -572,97 +572,6 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
                 update();
             }
         });
-    });
-
-    // 6. RGB SPLASH Right-Click Menu
-    bindMenu(m_pBtnRgbSplash, [this](QMenu& menu) {
-        menu.addAction(QStringLiteral("Edit Splash Billboard Text..."), this, &MasterVideoWidget::editSplashText);
-    });
-
-    // 7. CAM Button Left-Click & Right-Click Menu (Built-in/USB + Wi-Fi)
-    auto populateCamMenu = [this](QMenu& menu) {
-        QAction* offAct = menu.addAction(QStringLiteral("Camera Off (Decks Only)"));
-        QAction* usb1Act = menu.addAction(QStringLiteral("Camera 1 (Built-in / USB)"));
-        QAction* usb2Act = menu.addAction(QStringLiteral("Camera 2 (External USB)"));
-        QAction* wifiAct = menu.addAction(QStringLiteral("Camera 3 (Wi-Fi MJPEG Stream)"));
-        menu.addSeparator();
-        QAction* urlAct = menu.addAction(QStringLiteral("Set Wi-Fi Stream URL..."));
-        QAction* pipAct = menu.addAction(QStringLiteral("Picture-in-Picture (PiP) Mode"));
-
-        offAct->setCheckable(true);  offAct->setChecked(m_cameraSource == 0);
-        usb1Act->setCheckable(true); usb1Act->setChecked(m_cameraSource == 1);
-        usb2Act->setCheckable(true); usb2Act->setChecked(m_cameraSource == 2);
-        wifiAct->setCheckable(true); wifiAct->setChecked(m_cameraSource == 3);
-        pipAct->setCheckable(true);  pipAct->setChecked(m_cameraPipMode);
-
-        connect(offAct, &QAction::triggered, this, [this]() {
-            stopCameraDevice();
-            m_cameraSource = 0;
-            if (m_pCameraSourceControl) m_pCameraSourceControl->set(0.0);
-            syncToolbarStates();
-            update();
-        });
-
-        connect(usb1Act, &QAction::triggered, this, [this]() {
-            stopCameraDevice();
-            m_cameraSource = 1;
-            if (m_pCameraSourceControl) m_pCameraSourceControl->set(1.0);
-            syncToolbarStates();
-            update();
-        });
-
-        connect(usb2Act, &QAction::triggered, this, [this]() {
-            stopCameraDevice();
-            m_cameraSource = 2;
-            if (m_pCameraSourceControl) m_pCameraSourceControl->set(2.0);
-            syncToolbarStates();
-            update();
-        });
-
-        connect(wifiAct, &QAction::triggered, this, [this]() {
-            if (m_wifiCamUrl.isEmpty()) {
-                m_wifiCamUrl = QStringLiteral("http://192.168.0");
-            }
-            startWifiCamera(m_wifiCamUrl);
-        });
-
-        connect(urlAct, &QAction::triggered, this, [this]() {
-            bool ok = false;
-            QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera Stream"),
-                    QStringLiteral("Enter MJPEG Stream URL (e.g. http://192.168.0):"),
-                    QLineEdit::Normal, m_wifiCamUrl, &ok);
-            if (ok && !url.trimmed().isEmpty()) {
-                startWifiCamera(url.trimmed());
-            }
-        });
-
-        connect(pipAct, &QAction::triggered, this, [this]() {
-            m_cameraPipMode = !m_cameraPipMode;
-            syncToolbarStates();
-            update();
-        });
-    };
-
-    bindMenu(m_pBtnCamDropdown, populateCamMenu);
-    if (m_pBtnCamDropdown) {
-        QObject::disconnect(m_pBtnCamDropdown, &QPushButton::clicked, nullptr, nullptr);
-        QObject::connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this, populateCamMenu]() {
-            QMenu camMenu(this);
-            camMenu.setStyleSheet(QStringLiteral(
-                    "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
-                    "QMenu::item { padding: 5px 14px; }"
-                    "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }"));
-            populateCamMenu(camMenu);
-            camMenu.exec(m_pBtnCamDropdown->mapToGlobal(QPoint(0, m_pBtnCamDropdown->height())));
-        });
-    }
-
-    // 8. Video Canvas Right-Click Menu
-    bindMenu(this, [this](QMenu& menu) {
-        menu.addAction(QStringLiteral("Edit Lower Third Text..."), this, &MasterVideoWidget::editLowerThirdText);
-        menu.addAction(QStringLiteral("Edit Splash Billboard Text..."), this, &MasterVideoWidget::editSplashText);
-        menu.addSeparator();
-        menu.addAction(QStringLiteral("Pop Out / Close Phoenix Projector"), this, &MasterVideoWidget::toggleProjectorWindow);
     });
 }
 
