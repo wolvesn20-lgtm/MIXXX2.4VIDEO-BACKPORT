@@ -2,7 +2,7 @@
 
 #include <QByteArray>
 #include <QtMultimedia/QCamera>
-#include <QCameraImageCapture>
+#include <QtMultimedia/QCameraImageCapture>
 #include <QColor>
 #include <QComboBox>
 #include <QContextMenuEvent>
