@@ -289,23 +289,6 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         posMenu->addAction(QStringLiteral("Bottom Center"), [this]() { m_lowerThirdPos = QPointF(0.19, 0.78); update(); });
         posMenu->addAction(QStringLiteral("Bottom Right"), [this]() { m_lowerThirdPos = QPointF(0.34, 0.78); update(); });
         posMenu->addAction(QStringLiteral("Top Left"), [this]() { m_lowerThirdPos = QPointF(0.04, 0.06); update(); });
-    });
-
-    // 2. OVERLAY Right-Click Menu
-    bindMenu(m_pBtnOverlay, [this, setOverlayActive](QMenu& menu) {
-        menu.addAction(QStringLiteral("Style: RGB Neon Border"), [this, setOverlayActive]() { m_overlayStyle = 0; setOverlayActive(true); });
-        menu.addAction(QStringLiteral("Style: Retro CRT Scanlines"), [this, setOverlayActive]() { m_overlayStyle = 1; setOverlayActive(true); });
-        menu.addAction(QStringLiteral("Style: Floating Watermark Text"), [this, setOverlayActive]() { m_overlayStyle = 2; setOverlayActive(true); });
-        menu.addSeparator();
-        menu.addAction(QStringLiteral("Edit Watermark Text..."), [this, setOverlayActive]() {
-            bool ok = false;
-            QString t = QInputDialog::getText(this, QStringLiteral("Watermark Text"), QStringLiteral("Text:"), QLineEdit::Normal, m_overlayText, &ok);
-            if (ok && !t.trimmed().isEmpty()) { m_overlayText = t.trimmed(); m_overlayStyle = 2; setOverlayActive(true); }
-        });
-                menu.addAction(QStringLiteral("Choose Watermark Font..."), [this]() {
-            bool ok = false;
-            QFont f = QFontDialog::getFont(&ok, QFont(m_overlayFontFamily, 16), this);
-            if (ok) { m_overlayFontFamily = f.family(); update(); }
         });
     });
 }
