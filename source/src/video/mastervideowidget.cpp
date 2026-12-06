@@ -331,17 +331,17 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         }
     });
 
-    // 2. TRANSITION: Quick Reset to Mix
-    bindRightClick(m_pBtnTransitionDropdown, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu;
-        menu.setStyleSheet(menuStyle);
-        QAction* resetAct = menu.addAction(QStringLiteral("Reset Transition to Mix"));
-        if (menu.exec(globalPos) == resetAct) {
-            m_transitionMode = TransitionMode::Mix;
-            m_pBtnTransitionDropdown->setText(QStringLiteral("Trans: Mix ▾"));
-            update();
-        }
-    });
+     // 2. TRANSITION: Quick Reset to Mix
+ bindRightClick(m_pBtnTransitionDropdown, [this, menuStyle](const QPoint& globalPos) {
+     QMenu menu;
+     menu.setStyleSheet(menuStyle);
+     QAction* resetAct = menu.addAction(QStringLiteral("Reset Transition to Mix"));
+     if (menu.exec(globalPos) == resetAct) {
+         m_transition = TransitionMode::Mix;
+         m_pBtnTransitionDropdown->setText(QStringLiteral("Trans: Mix ▾"));
+         update();
+     }
+ });
 
     // 3. FADE: Toggle Auto-Fade Duration (1s / 2s / 4s)
     bindRightClick(m_pBtnFadeNow, [this, menuStyle](const QPoint& globalPos) {
