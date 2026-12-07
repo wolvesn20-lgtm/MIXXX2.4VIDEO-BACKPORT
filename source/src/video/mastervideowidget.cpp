@@ -355,7 +355,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         }
     });
 
-    // 8. RGB SPLASH: Edit RGB Billboard Text
+        // 8. RGB SPLASH: Edit RGB Billboard Text
     bindRightClick(m_pBtnRgbSplash, [this, menuStyle](const QPoint& globalPos) {
         QMenu menu;
         menu.setStyleSheet(menuStyle);
@@ -371,38 +371,54 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
             }
         }
     });
-}
 
     // Left-click: Camera Source Switcher
-connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this]() {
-    QMenu camMenu(this);
-    camMenu.setStyleSheet(QStringLiteral(
-            "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
-            "QMenu::item { padding: 5px 14px; }"
-            "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }"));
+    connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this]() {
+        QMenu camMenu(this);
+        camMenu.setStyleSheet(QStringLiteral(
+                "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
+                "QMenu::item { padding: 5px 14px; }"
+                "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }"));
 
-    QAction* offAct = camMenu.addAction(QStringLiteral("Camera Off (Decks Only)"));
-    QAction* cam1Act = camMenu.addAction(QStringLiteral("Camera 1 (Built-in / USB)"));
-    QAction* cam2Act = camMenu.addAction(QStringLiteral("Camera 2 (External USB)"));
-    QAction* wifiAct = camMenu.addAction(QStringLiteral("Camera 3 (Wi-Fi MJPEG Stream)"));
-    camMenu.addSeparator();
-    QAction* setUrlAct = camMenu.addAction(QStringLiteral("Set Wi-Fi Stream URL..."));
+        QAction* offAct = camMenu.addAction(QStringLiteral("Camera Off (Decks Only)"));
+        QAction* cam1Act = camMenu.addAction(QStringLiteral("Camera 1 (Built-in / USB)"));
+        QAction* cam2Act = camMenu.addAction(QStringLiteral("Camera 2 (External USB)"));
+        QAction* wifiAct = camMenu.addAction(QStringLiteral("Camera 3 (Wi-Fi MJPEG Stream)"));
+        camMenu.addSeparator();
+        QAction* setUrlAct = camMenu.addAction(QStringLiteral("Set Wi-Fi Stream URL..."));
 
-    offAct->setCheckable(true);  offAct->setChecked(m_cameraSource == 0);
-    cam1Act->setCheckable(true); cam1Act->setChecked(m_cameraSource == 1);
-    cam2Act->setCheckable(true); cam2Act->setChecked(m_cameraSource == 2);
-    wifiAct->setCheckable(true); wifiAct->setChecked(m_cameraSource == 3);
+        offAct->setCheckable(true);  offAct->setChecked(m_cameraSource == 0);
+        cam1Act->setCheckable(true); cam1Act->setChecked(m_cameraSource == 1);
+        cam2Act->setCheckable(true); cam2Act->setChecked(m_cameraSource == 2);
+        wifiAct->setCheckable(true); wifiAct->setChecked(m_cameraSource == 3);
 
-    QAction* chosen = camMenu.exec(m_pBtnCamDropdown->mapToGlobal(
-            QPoint(0, m_pBtnCamDropdown->height())));
-    if (!chosen) return;
+        QAction* chosen = camMenu.exec(m_pBtnCamDropdown->mapToGlobal(
+                QPoint(0, m_pBtnCamDropdown->height())));
+        if (!chosen) return;
 
         if (chosen == setUrlAct) {
-        bool ok = false;
-        QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera Stream"),
- ode);
-    }
-
+            bool ok = false;
+            QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera Stream"),
+                    QStringLiteral("Enter MJPEG Stream URL (e.g., http://192.168.0):"),
+                    QLineEdit::Normal, m_wifiCamUrl, &ok);
+            if (ok && !url.trimmed().isEmpty()) {
+                startWifiCamera(url);
+            }
+        } else if (chosen == offAct) {
+            stopCameraDevice();
+            m_cameraSource = 0;
+            if (m_pCameraSourceControl) m_pCameraSourceControl->set(0.0);
+            syncToolbarStates();
+            update();
+        } else if (chosen == cam1Act) {
+            startCameraDevice(0);
+        } else if (chosen == cam2Act) {
+            startCameraDevice(1);
+        } else if (chosen == wifiAct) {
+            startWifiCamera(m_wifiCamUrl);
+        }
+    });
+}
 void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
     stopCameraDevice();
     if (!m_pNetManager) {
