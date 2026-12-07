@@ -309,7 +309,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
             QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera Stream"),
                     QStringLiteral("MJPEG URL (e.g. http://192.168.0):"),
                     QLineEdit::Normal, m_wifiCamUrl, &ok);
-            if (ok && !url.trimmed().isEmpty()) {
+                        if (ok && !url.trimmed().isEmpty()) {
                 m_wifiCamUrl = url.trimmed();
                 m_cameraSource = 3;
                 stopCameraDevice();
@@ -318,7 +318,11 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
                 m_pBtnCamDropdown->setChecked(true);
                 update();
             }
+        } else if (chosen == pipAct) {
+            m_cameraPipMode = pipAct->isChecked();
+            update();
         }
+    });
 
     // 6. LOWER 3RD: Edit Lower Third Text
     bindRightClick(m_pBtnLowerThird, [this, menuStyle](const QPoint& globalPos) {
