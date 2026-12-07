@@ -13,6 +13,7 @@
 #include <QNetworkReply>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QPixmap>
 #include <QPointF>
 #include <QProcess>
 #include <QPushButton>
@@ -160,6 +161,7 @@ class MasterVideoWidget : public QWidget {
     QString m_overlayFontFamily{QStringLiteral("Arial Black")};
     double m_overlayScale{1.0};
     QColor m_overlayColor{QColor(255, 165, 0)};
+    QPixmap m_overlayPixmap;
 
     bool m_rgbSplashEnabled{false};
     QString m_rgbSplashText{QStringLiteral("PHOENIX POWERED BY THE NIGHT WOLVES ENT")};
@@ -169,6 +171,7 @@ class MasterVideoWidget : public QWidget {
 
     // --- Normalized Positioning (0.0 to 1.0) & Mouse Dragging ---
     QPointF m_lowerThirdPos{QPointF(0.04, 0.78)};
+    QPointF m_overlayPos{QPointF(0.05, 0.05)};
     QPointF m_overlayTextPos{QPointF(0.72, 0.06)};
     QPointF m_cameraPipPos{QPointF(0.70, 0.06)};
     QSizeF m_cameraPipSize{QSizeF(0.26, 0.26)};
@@ -183,6 +186,7 @@ class MasterVideoWidget : public QWidget {
 
     bool m_toolbarPinned{true};
     bool m_autoFadeActive{false};
+    int m_fadeDurationMs{1000};
     double m_autoFadeProgress{0.0};
     double m_autoFadeStart{0.0};
     double m_autoFadeTarget{1.0};
