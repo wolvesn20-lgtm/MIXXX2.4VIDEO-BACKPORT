@@ -309,14 +309,15 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
                     QStringLiteral("MJPEG URL (e.g. http://192.168.0):"),
                     QLineEdit::Normal, m_wifiStreamUrl, &ok);
             if (ok && !url.trimmed().isEmpty()) {
-                m_wifiStreamUrl = url.trimmed();
-                m_cameraSource = 3;
-                stopUsbCamera();
-                startWifiCamera(m_wifiStreamUrl);
-                m_pBtnCamDropdown->setText(QStringLiteral("CAM: WI-FI ▾"));
-                m_pBtnCamDropdown->setChecked(true);
-                update();
-            }
+    m_wifiCamUrl = url.trimmed();
+    m_cameraSource = 3;
+    stopCameraDevice();
+    startWifiCamera(m_wifiCamUrl);
+    m_pBtnCamDropdown->setText(QStringLiteral("CAM: WI-FI ▾"));
+    m_pBtnCamDropdown->setChecked(true);
+    update();
+}
+
         } else if (chosen == pipAct) {
             m_cameraPipMode = pipAct->isChecked();
             update();
