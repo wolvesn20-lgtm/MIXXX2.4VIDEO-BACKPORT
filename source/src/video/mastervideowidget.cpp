@@ -397,7 +397,7 @@ connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this]() {
             QPoint(0, m_pBtnCamDropdown->height())));
     if (!chosen) return;
 
-    if (chosen == setUrlAct) {
+        if (chosen == setUrlAct) {
         bool ok = false;
         QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera Stream"),
  ode);
