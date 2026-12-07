@@ -20,6 +20,7 @@
 #include <QNetworkRequest>
 #include <QColorDialog>
 #include <QFontDialog>
+#include <QFileDialog>
 
 namespace {
 class RightClickMenuFilter : public QObject {
