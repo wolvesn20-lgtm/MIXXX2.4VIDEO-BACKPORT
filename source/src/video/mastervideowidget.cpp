@@ -400,7 +400,7 @@ connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this]() {
     if (chosen == setUrlAct) {
         bool ok = false;
         QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera Stream"),
-void MasterVideoWidget::setupUniqueButtonContextMenus() {
+ MasterVideoWidget::setupUniqueButtonContextMenus() {
     auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
         if (!btn) {
             return;
@@ -490,76 +490,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         QAction* pipAct = menu.addAction(QStringLiteral("Picture-in-Picture (PiP) Mode"));
         pipAct->setCheckable(true);
         pipAct->setChecked(m_cameraPipMode);
-        QAction* chosen = menu.exec(globalPos);
-        if (chosen == urlAct) {
-            bool ok = false;
-            QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera Stream"),
-                    QStringLiteral("MJPEG URL (e.g. http://192.168.0):"),
-                    QLineEdit::Normal, m_wifiCamUrl, &ok);
-            if (ok && !url.trimmed().isEmpty()) {
-                m_wifiCamUrl = url.trimmed();
-                m_cameraSource = 3;
-                stopCameraDevice();
-                startWifiCamera(m_wifiCamUrl);
-                m_pBtnCamDropdown->setText(QStringLiteral("CAM: WI-FI ▾"));
-                m_pBtnCamDropdown->setChecked(true);
-                update();
-            }
-        } else if (chosen == pipAct) {
-            m_cameraPipMode = pipAct->isChecked();
-            update();
-        }
-    });
-
-    // 6. LOWER 3RD: Edit Lower Third Text
-    bindRightClick(m_pBtnLowerThird, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu;
-        menu.setStyleSheet(menuStyle);
-        QAction* editAct = menu.addAction(QStringLiteral("Edit Lower Third Text..."));
-        if (menu.exec(globalPos) == editAct) {
-            editLowerThirdText();
-        }
-    });
-
-    // 7. OVERLAY: Select Overlay Image / Reset Position
-    bindRightClick(m_pBtnOverlay, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu;
-        menu.setStyleSheet(menuStyle);
-        QAction* loadAct = menu.addAction(QStringLiteral("Load Overlay Image..."));
-        QAction* resetPosAct = menu.addAction(QStringLiteral("Reset Overlay Position"));
-        QAction* chosen = menu.exec(globalPos);
-        if (chosen == loadAct) {
-            QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Select Overlay Image"),
-                    QString(), QStringLiteral("Images (*.png *.jpg *.webp)"));
-            if (!file.isEmpty()) {
-                m_overlayPixmap.load(file);
-                m_pBtnOverlay->setChecked(true);
-                update();
-            }
-        } else if (chosen == resetPosAct) {
-            m_overlayPos = QPointF(0.05, 0.05);
-            update();
-        }
-    });
-
-    // 8. RGB SPLASH: Edit RGB Billboard Text
-    bindRightClick(m_pBtnRgbSplash, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu;
-        menu.setStyleSheet(menuStyle);
-        QAction* editAct = menu.addAction(QStringLiteral("Edit RGB Splash Text..."));
-        if (menu.exec(globalPos) == editAct) {
-            bool ok = false;
-            QString txt = QInputDialog::getText(this, QStringLiteral("RGB Splash Text"),
-                    QStringLiteral("Enter LED Splash Message:"), QLineEdit::Normal, m_rgbSplashText, &ok);
-            if (ok && !txt.isEmpty()) {
-                m_rgbSplashText = txt;
-                m_pBtnRgbSplash->setChecked(true);
-                update();
-            }
-        }
-    });
-}
-
+    }
 
 void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
     stopCameraDevice();
