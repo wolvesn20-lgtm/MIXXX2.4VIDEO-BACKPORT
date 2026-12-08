@@ -422,19 +422,83 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
 void MasterVideoWidget::startUsbCamera(int deviceIndex) {
     stopCameraDevice();
 
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     const QList<QCameraInfo> cameras = QCameraInfo::availableCameras();
     if (deviceIndex < 0 || deviceIndex >= cameras.size()) {
-        qWarning() << "[PhoenixVJ] Invalid USB camera index:" << deviceIndex;
+        qWarning() << "[PhoenixVJ] Invalid USB camera index:" << deviceIndex
+                   << "Available cameras:" << cameras.size();
         return;
     }
 
+    m_pUsbCamera = new QCamera(cameras.at(deviceIndex), this);
+    m_pUsbImageCapture = new QCameraImageCapture(m_pUsbCamera, this);
+    m_pUsbImageCapture->setCaptureDestination(QCameraImageCapture::CaptureToBuffer);
+
+    connect(m_pUsbImageCapture,
+            &QCameraImageCapture::imageCaptured,
+            this,
+            [this](int /*id*/, const QImage& preview) {
+                if (!preview.isNull()) {
+                    m_latestCameraFrame = preview;
+                    update();
+                }
+            });
+
+    m_pUsbCamera->setCaptureMode(QCamera::CaptureStillImage);
+    m_pUsbCamera->start();
+
+    if (!m_pUsbCaptureTimer) {
+        m_pUsbCaptureTimer = new QTimer(this);
+        connect(m_pUsbCaptureTimer, &QTimer::timeout, this, [this]() {
+            if (m_pUsbCamera && m_pUsbImageCapture &&
+                    m_pUsbCamera->status() == QCamera::ActiveStatus &&
+                    m_pUsbImageCapture->isReadyForCapture()) {
+                m_pUsbImageCapture->capture();
+            }
+        });
+    }
+    m_pUsbCaptureTimer->start(33); // ~30 FPS frame polling
+
     m_latestCameraFrame = QImage();
-    m_cameraSource = (deviceIndex == 0) ? 1 : 2; // 0=Off, 1=USB1, 2=USB2, 3=Wi-Fi
+    m_cameraSource = (deviceIndex == 0) ? 1 : 2; // 1 = USB/Built-in 1, 2 = USB 2
     if (m_pCameraSourceControl) {
         m_pCameraSourceControl->set(static_cast<double>(m_cameraSource));
     }
+    syncToolbarStates();
+    update();
+#else
+    Q_UNUSED(deviceIndex);
+    qWarning() << "[PhoenixVJ] USB camera capture requires Qt6 QMediaCaptureSession/QVideoSink";
+#endif
+}
 
-    // TODO: Wire up QCamera + QAbstractVideoSurface (Qt5) or QVideoSink (Qt6) to feed m_latestCameraFrame
+void MasterVideoWidget::stopCameraDevice() {
+    if (m_pUsbCaptureTimer) {
+        m_pUsbCaptureTimer->stop();
+    }
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    if (m_pUsbImageCapture) {
+        delete m_pUsbImageCapture;
+        m_pUsbImageCapture = nullptr;
+    }
+    if (m_pUsbCamera) {
+        m_pUsbCamera->stop();
+        delete m_pUsbCamera;
+        m_pUsbCamera = nullptr;
+    }
+#endif
+    if (m_pWifiCamReply) {
+        QNetworkReply* reply = m_pWifiCamReply;
+        m_pWifiCamReply = nullptr; // Clear before abort() so finished() won't clobber a new source
+        reply->abort();
+        reply->deleteLater();
+    }
+    m_mjpegBuffer.clear();
+    m_latestCameraFrame = QImage();
+    m_cameraSource = 0;
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->set(0.0);
+    }
     syncToolbarStates();
     update();
 }
