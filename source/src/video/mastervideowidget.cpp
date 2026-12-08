@@ -404,13 +404,13 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
             if (ok && !url.trimmed().isEmpty()) {
                 startWifiCamera(url);
             }
-        } else if (chosen == offAct) {
+                } else if (chosen == offAct) {
             stopCameraDevice();
             m_cameraSource = 0;
             if (m_pCameraSourceControl) m_pCameraSourceControl->set(0.0);
             syncToolbarStates();
-            update();        } 
-        }else if (chosen == cam1Act) {
+            update();
+        } else if (chosen == cam1Act) {
             startUsbCamera(0);
         } else if (chosen == cam2Act) {
             startUsbCamera(1);
