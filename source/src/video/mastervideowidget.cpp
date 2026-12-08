@@ -419,6 +419,25 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         }
     });
 }
+void MasterVideoWidget::startUsbCamera(int deviceIndex) {
+    stopCameraDevice();
+
+    const QList<QCameraInfo> cameras = QCameraInfo::availableCameras();
+    if (deviceIndex < 0 || deviceIndex >= cameras.size()) {
+        qWarning() << "[PhoenixVJ] Invalid USB camera index:" << deviceIndex;
+        return;
+    }
+
+    m_latestCameraFrame = QImage();
+    m_cameraSource = (deviceIndex == 0) ? 1 : 2; // 0=Off, 1=USB1, 2=USB2, 3=Wi-Fi
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->set(static_cast<double>(m_cameraSource));
+    }
+
+    // TODO: Wire up QCamera + QAbstractVideoSurface (Qt5) or QVideoSink (Qt6) to feed m_latestCameraFrame
+    syncToolbarStates();
+    update();
+}
 
 void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
     stopCameraDevice();
