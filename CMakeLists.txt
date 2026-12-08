@@ -1715,25 +1715,22 @@ endif()
 
 # The mixxx executable
 if(QT6)
-  find_package(Qt6 COMPONENTS Core) # For Qt Core cmake functions
-  # This is the first package form the environment, if this fails give hints how to install the environment
+  find_package(Qt6 COMPONENTS Core) # For Qt Core CMake functions
   if(NOT Qt6_FOUND)
-     FATAL_ERROR_MISSING_ENV()
+    FATAL_ERROR_MISSING_ENV()
   endif()
-  # qt_add_executable() is the recommended initial call for qt_finalize_target()
-  # below that takes care of the correct object order in the resulting binary
-  # According to https://doc.qt.io/qt-6/qt-finalize-target.html it is importand for
-  # builds with Qt < 3.21
+  # qt_add_executable() with MANUAL_FINALIZATION requires calling qt_finalize_target()
+  # after all target properties and dependencies are set (needed for static Qt or CMake < 3.21).
   qt_add_executable(mixxx WIN32 src/main.cpp MANUAL_FINALIZATION)
 else()
-  find_package(Qt5 COMPONENTS Core) # For Qt Core cmake functions
-  # This is the first package form the environment, if this fails give hints how to install the environment
+  find_package(Qt5 COMPONENTS Core) # For Qt Core CMake functions
   if(NOT Qt5_FOUND)
-     FATAL_ERROR_MISSING_ENV()
+    FATAL_ERROR_MISSING_ENV()
   endif()
   add_executable(mixxx WIN32 src/main.cpp)
 endif()
-# ugly hack to get #include "preferences/dialog/ui_dlgpreferencesdlg.h" to work in
+
+# Ugly hack to get #include "preferences/dialog/ui_dlgpreferencesdlg.h" to work in
 # src/qmldlgpreferencesproxy.h, which is #included from src/qmlapplication.h.
 target_include_directories(mixxx PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mixxx-lib_autogen/include")
 set_target_properties(mixxx-lib PROPERTIES CXX_CLANG_TIDY "${CLANG_TIDY}")
@@ -1742,19 +1739,23 @@ target_link_libraries(mixxx PRIVATE mixxx-lib mixxx-gitinfostore)
 #
 # Installation and Packaging
 #
-if (APPLE)
-  if (MACOS_BUNDLE)
+if(APPLE)
+  if(MACOS_BUNDLE)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/res/osx/application.icns" DESTINATION ${MIXXX_INSTALL_DATADIR})
 
     set(MACOS_BUNDLE_VERSION "${CMAKE_PROJECT_VERSION}")
     set(MACOS_BUNDLE_SHORTVERSION "${CMAKE_PROJECT_VERSION}")
 
     set_target_properties(mixxx PROPERTIES
-        MACOSX_BUNDLE true
-        OUTPUT_NAME "${MACOS_BUNDLE_NAME}"
-        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in"
+      MACOSX_BUNDLE true
+      OUTPUT_NAME "${MACOS_BUNDLE_NAME}"
+      MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in"
     )
   endif()
+endif()
+
+if(QT6)
+  qt_finalize_target(mixxx)
 endif()
 
 if(WIN32)
