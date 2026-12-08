@@ -747,12 +747,18 @@ void MasterVideoWidget::buildQuickToolbar() {
 }
 
 void MasterVideoWidget::syncToolbarStates() {
-    if (!m_pToolbarContainer) {
+    if (!m_pLeftToolbar && !m_pRightToolbar) {
         return;
     }
-    int modeIdx = static_cast<int>(m_transition);
-    if (m_pTransitionDropdown && m_pTransitionDropdown->currentIndex() != modeIdx) {
-        m_pTransitionDropdown->setCurrentIndex(modeIdx);
+
+    if (m_pBtnTransitionDropdown) {
+        static const char* kModeNames[] = {
+                "Mix", "Wipe H", "Wipe V", "Cut", "Zoom", "Luma Fade", "Slide Push", "RGB Glitch"};
+        int modeIdx = static_cast<int>(m_transition);
+        if (modeIdx >= 0 && modeIdx < 8) {
+            m_pBtnTransitionDropdown->setText(
+                    QStringLiteral("Trans: %1 ▾").arg(QLatin1String(kModeNames[modeIdx])));
+        }
     }
 
     if (m_pBtnCamDropdown) {
