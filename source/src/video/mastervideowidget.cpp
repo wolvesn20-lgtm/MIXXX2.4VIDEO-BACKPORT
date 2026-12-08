@@ -770,16 +770,23 @@ void MasterVideoWidget::syncToolbarStates() {
 }
 
 void MasterVideoWidget::updateToolbarGeometry() {
-    if (!m_pToolbarContainer) {
-        return;
+    const int barWidth = 96;
+    const int margin = 4;
+    const int barHeight = qMax(110, height() - (margin * 2));
+    const bool visible = m_toolbarPinned || underMouse();
+
+    if (m_pLeftToolbar) {
+        m_pLeftToolbar->setGeometry(margin, margin, barWidth, barHeight);
+        m_pLeftToolbar->setVisible(visible);
     }
-    const int barHeight = 42;
-    int y = height() - barHeight - 2;
-    if (y < 0) {
-        y = 0;
+    if (m_pRightToolbar) {
+        m_pRightToolbar->setGeometry(
+                qMax(margin, width() - barWidth - margin),
+                margin,
+                barWidth,
+                barHeight);
+        m_pRightToolbar->setVisible(visible);
     }
-    m_pToolbarContainer->setGeometry(2, y, qMax(140, width() - 4), qMin(barHeight, height()));
-    m_pToolbarContainer->setVisible(m_toolbarPinned || underMouse());
 }
 
 void MasterVideoWidget::resizeEvent(QResizeEvent* event) {
@@ -789,15 +796,23 @@ void MasterVideoWidget::resizeEvent(QResizeEvent* event) {
 
 void MasterVideoWidget::enterEvent(QEvent* event) {
     QWidget::enterEvent(event);
-    if (m_pToolbarContainer) {
-        m_pToolbarContainer->show();
+    if (m_pLeftToolbar) {
+        m_pLeftToolbar->show();
+    }
+    if (m_pRightToolbar) {
+        m_pRightToolbar->show();
     }
 }
 
 void MasterVideoWidget::leaveEvent(QEvent* event) {
     QWidget::leaveEvent(event);
-    if (m_pToolbarContainer && !m_toolbarPinned) {
-        m_pToolbarContainer->hide();
+    if (!m_toolbarPinned) {
+        if (m_pLeftToolbar) {
+            m_pLeftToolbar->hide();
+        }
+        if (m_pRightToolbar) {
+            m_pRightToolbar->hide();
+        }
     }
 }
 
