@@ -1723,12 +1723,25 @@ if(QT6)
   # after all target properties and dependencies are set (needed for static Qt or CMake < 3.21).
   qt_add_executable(mixxx WIN32 src/main.cpp MANUAL_FINALIZATION)
 else()
-  find_package(Qt5 COMPONENTS Core) # For Qt Core CMake functions
-  if(NOT Qt5_FOUND)
-    FATAL_ERROR_MISSING_ENV()
-  endif()
-  add_executable(mixxx WIN32 src/main.cpp)
-endif()
+  find_package(Qt5 COMPONENTS
+  Concurrent
+  Core
+  Gui
+  Multimedia
+  MultimediaWidgets
+  Network
+  OpenGL
+  PrintSupport
+  Qml
+  Quick
+  QuickWidgets
+  Sql
+  Svg
+  Test
+  Widgets
+  Xml
+  REQUIRED
+)
 
 # Ugly hack to get #include "preferences/dialog/ui_dlgpreferencesdlg.h" to work in
 # src/qmldlgpreferencesproxy.h, which is #included from src/qmlapplication.h.
