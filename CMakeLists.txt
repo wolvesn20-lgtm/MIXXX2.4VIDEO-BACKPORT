@@ -2655,6 +2655,7 @@ target_include_directories(mixxx-lib PUBLIC
   ${Qt5Multimedia_INCLUDE_DIRS}
   ${Qt5MultimediaWidgets_INCLUDE_DIRS}
 )
+# Drop-in replacement for the mixxx-lib include & link section in CMakeLists.txt
 if(QT6)
   set(QT_QML_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml)
   set_target_properties(mixxx-lib PROPERTIES AUTOMOC ON)
@@ -2668,6 +2669,35 @@ if(QT6)
       res/qml/Mixxx/PlayerDropArea.qml
     NO_GENERATE_QMLDIR
   )
+endif()
+
+target_link_libraries(mixxx-lib
+  PUBLIC
+    Mixxx::Proto
+    PortAudioRingBuffer
+    QueenMaryDsp
+    ReplayGain
+    Reverb
+    fidlib
+    mixxx-gitinfo
+    mixxx-xwax
+    rekordbox_metadata
+    shout_mixxx
+    Qt::Concurrent
+    Qt::Core
+    Qt::Gui
+    Qt::Multimedia
+    Qt::MultimediaWidgets
+    Qt::Network
+    Qt::OpenGL
+    Qt::Qml
+    Qt::Quick
+    Qt::QuickWidgets
+    Qt::Sql
+    Qt::Svg
+    Qt::Widgets
+    Qt::Xml
+)
 
   # Generation of the `qmldir` file has been disabled (via `NO_GENERATE_QMLDIR`
   # above) due to QTBUG-100326, which breaks JavaScript module imports:
