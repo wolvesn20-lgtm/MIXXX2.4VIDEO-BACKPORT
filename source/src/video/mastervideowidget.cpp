@@ -612,21 +612,8 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
     });
 }
 
-void MasterVideoWidget::stopCameraDevice() {
-    if (m_pWifiCamReply) {
-        m_pWifiCamReply->abort();
-        m_pWifiCamReply->deleteLater();
-        m_pWifiCamReply = nullptr;
-    }
-    m_mjpegBuffer.clear();
-    m_latestCameraFrame = QImage();
-    m_cameraSource = 0;
-    if (m_pCameraSourceControl) {
-        m_pCameraSourceControl->set(0.0);
-    }
-}
-
 MasterVideoWidget::~MasterVideoWidget() {
+    stopCameraDevice();
     if (m_pProjectorWindow) {
         m_pProjectorWindow->close();
         delete m_pProjectorWindow;
