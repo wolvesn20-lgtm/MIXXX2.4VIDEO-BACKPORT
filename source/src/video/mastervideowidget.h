@@ -1,8 +1,6 @@
 #pragma once
 
 #include <QByteArray>
-#include <QtMultimedia/QCamera>
-#include <QtMultimedia/QCameraImageCapture>
 #include <QColor>
 #include <QComboBox>
 #include <QContextMenuEvent>
@@ -21,7 +19,13 @@
 #include <QResizeEvent>
 #include <QSizeF>
 #include <QString>
+#include <QTimer>
 #include <QWidget>
+#include <QtMultimedia/QCamera>
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#include <QtMultimedia/QCameraImageCapture>
+#endif
+
 #include "control/controlobject.h"
 #include "control/controlproxy.h"
 
@@ -130,7 +134,9 @@ class MasterVideoWidget : public QWidget {
     int m_cameraSource{0};
     bool m_cameraPipMode{false};
     QCamera* m_pUsbCamera{nullptr};
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     QCameraImageCapture* m_pUsbImageCapture{nullptr};
+#endif
     QTimer* m_pUsbCaptureTimer{nullptr};
     QNetworkAccessManager* m_pNetManager{nullptr};
     QNetworkReply* m_pWifiCamReply{nullptr};
