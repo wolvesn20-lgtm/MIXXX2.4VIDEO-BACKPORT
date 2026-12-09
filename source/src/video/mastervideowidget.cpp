@@ -1,27 +1,34 @@
-#include "video/mastervideowidget.h"
+##include "video/mastervideowidget.h"
 #include "video/videowidget.h"
 
 #include <QAction>
 #include <QCloseEvent>
+#include <QColorDialog>
+#include <QFileDialog>
+#include <QFontDialog>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QLinearGradient>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QRandomGenerator>
+#include <QScreen>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QtGlobal>
 #include <QtMath>
-#include <QScreen>
-#include <QMouseEvent>
-#include <QLineEdit>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
-#include <QColorDialog>
-#include <QFontDialog>
-#include <QFileDialog>
-#include <QCameraInfo>
+#include <functional>
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#include <QtMultimedia/QCameraInfo>
+#else
+#include <QtMultimedia/QCameraDevice>
+#include <QtMultimedia/QMediaDevices>
+#endif
 
 namespace {
 class RightClickMenuFilter : public QObject {
