@@ -1,4 +1,4 @@
-##include "video/mastervideowidget.h"
+#include "video/mastervideowidget.h"
 #include "video/videowidget.h"
 
 #include <QAction>
