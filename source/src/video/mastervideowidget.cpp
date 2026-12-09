@@ -21,6 +21,7 @@
 #include <QColorDialog>
 #include <QFontDialog>
 #include <QFileDialog>
+#include <QCameraInfo>
 
 namespace {
 class RightClickMenuFilter : public QObject {
