@@ -32,6 +32,9 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>Mixxx requires microphone access for microphone and vinyl input.</string>
 
+    <key>NSCameraUsageDescription</key>
+    <string>PhoenixVJ requires camera access for live video input.</string>
+
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 
