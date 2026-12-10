@@ -1715,7 +1715,7 @@ endif()
 
 # The mixxx executable
 if(QT6)
-  find_package(Qt6 COMPONENTS Core) # For Qt Core CMake functions
+  find_package(Qt6 COMPONENTS Core Multimedia MultimediaWidgets)
   if(NOT Qt6_FOUND)
     FATAL_ERROR_MISSING_ENV()
   endif()
@@ -1724,30 +1724,43 @@ if(QT6)
   qt_add_executable(mixxx WIN32 src/main.cpp MANUAL_FINALIZATION)
 else()
   find_package(Qt5 COMPONENTS
-  Concurrent
-  Core
-  Gui
-  Multimedia
-  MultimediaWidgets
-  Network
-  OpenGL
-  PrintSupport
-  Qml
-  Quick
-  QuickWidgets
-  Sql
-  Svg
-  Test
-  Widgets
-  Xml
-  REQUIRED
+    Concurrent
+    Core
+    Gui
+    Multimedia
+    MultimediaWidgets
+    Network
+    OpenGL
+    PrintSupport
+    Qml
+    Quick
+    QuickWidgets
+    Sql
+    Svg
+    Test
+    Widgets
+    Xml
+    REQUIRED
+  )
+  add_executable(mixxx WIN32 src/main.cpp)
+endif()
+
+target_link_libraries(mixxx PRIVATE
+  mixxx-lib
+  Qt${QT_VERSION_MAJOR}::Multimedia
+  Qt${QT_VERSION_MAJOR}::MultimediaWidgets
 )
 
 # Ugly hack to get #include "preferences/dialog/ui_dlgpreferencesdlg.h" to work in
 # src/qmldlgpreferencesproxy.h, which is #included from src/qmlapplication.h.
 target_include_directories(mixxx PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mixxx-lib_autogen/include")
 set_target_properties(mixxx-lib PROPERTIES CXX_CLANG_TIDY "${CLANG_TIDY}")
-target_link_libraries(mixxx PRIVATE mixxx-lib mixxx-gitinfostore)
+target_link_libraries(mixxx PRIVATE
+  mixxx-lib
+  mixxx-gitinfostore
+  Qt${QT_VERSION_MAJOR}::Multimedia
+  Qt${QT_VERSION_MAJOR}::MultimediaWidgets
+)
 
 #
 # Installation and Packaging
