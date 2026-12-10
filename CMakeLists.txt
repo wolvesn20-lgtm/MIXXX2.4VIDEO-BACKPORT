@@ -1758,8 +1758,8 @@ set_target_properties(mixxx-lib PROPERTIES CXX_CLANG_TIDY "${CLANG_TIDY}")
 target_link_libraries(mixxx PRIVATE
   mixxx-lib
   mixxx-gitinfostore
-  Qt${QT_VERSION_MAJOR}::Multimedia
-  Qt${QT_VERSION_MAJOR}::MultimediaWidgets
+  Qt5::Multimedia
+  Qt5::MultimediaWidgets
 )
 
 #
