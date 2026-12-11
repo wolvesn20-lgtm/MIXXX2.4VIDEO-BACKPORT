@@ -5,7 +5,9 @@
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QEvent>
+#include <QFont>
 #include <QImage>
+#include <QList>
 #include <QMouseEvent>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -19,6 +21,7 @@
 #include <QResizeEvent>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QWidget>
 #include <QtMultimedia/QCamera>
@@ -30,6 +33,49 @@
 #include "control/controlproxy.h"
 
 class MasterVideoWidget;
+
+// --- OTA Social & Overlay Data Structures ---
+enum class OverlayAnim {
+    SlideLeft = 0,
+    SlideUp = 1,
+    Fade = 2,
+    RgbPulse = 3,
+    RandomEachTrigger = 4
+};
+
+struct SocialProfile {
+    QString platformId;   // "instagram", "tiktok", "youtube", "soundcloud", "twitch", "x"
+    QString displayName;  // "Instagram", "TikTok", etc.
+    QString handle;       // e.g., "@djphoenix"
+    QString subtitle;     // e.g., "FOLLOW FOR LIVE SETS"
+    QColor brandColor;
+};
+
+struct OverlayState {
+    // OTA Social Lower-Third
+    bool socialVisible{false};
+    bool promoLoopActive{false};
+    int activeSocialIndex{0};
+    QList<SocialProfile> profiles;
+
+    QString fontFamily{QStringLiteral("Arial Black")};
+    int fontSize{26};
+    QPointF socialNormPos{QPointF(0.04, 0.80)};
+    float socialScale{1.0f};
+
+    OverlayAnim animMode{OverlayAnim::RandomEachTrigger};
+    OverlayAnim latchedAnim{OverlayAnim::SlideLeft};
+    bool randomColorMode{false};
+    QColor latchedColor{QColor(0, 210, 255)};
+    qint64 triggerMs{0};
+
+    // Corner Logo / Watermark
+    bool logoVisible{false};
+    QImage logoImage;
+    QString logoPath;
+    QPointF logoNormPos{QPointF(0.82, 0.05)};
+    float logoScale{1.0f};
+};
 
 class ProjectorWindow : public QWidget {
     Q_OBJECT
@@ -79,6 +125,10 @@ class MasterVideoWidget : public QWidget {
     void startUsbCamera(int deviceIndex);
     void startWifiCamera(const QString& streamUrl);
     void stopCameraDevice();
+    void openOverlayManagerDialog();
+
+  private slots:
+    void onPromoLoopTimeout();
 
   protected:
     void enterEvent(QEvent* event) override;
@@ -102,6 +152,15 @@ class MasterVideoWidget : public QWidget {
     void renderLowerThirdLayer(QPainter& painter, const QRect& targetRect);
     void renderRgbSplashLayer(QPainter& painter, const QRect& targetRect);
     void renderRecBadge(QPainter& painter, const QRect& targetRect);
+
+    // --- OTA Social & Overlay Helpers ---
+    void initDefaultSocialProfiles();
+    void loadOverlaySettings();
+    void saveOverlaySettings();
+    void triggerSocialOverlay(int profileIndex);
+    void drawOtaSocialOverlays(QPainter& painter, const QRect& targetRect);
+    QColor generateRandomVibrantColor() const;
+    QString formatSocialHandle(const QString& platformId, const QString& raw) const;
 
     ControlProxy* m_pCrossfader{nullptr};
     ControlProxy* m_pVol1{nullptr};
@@ -169,6 +228,12 @@ class MasterVideoWidget : public QWidget {
     QColor m_overlayColor{QColor(255, 165, 0)};
     QPixmap m_overlayPixmap;
 
+    // --- OTA Social & Logo State ---
+    OverlayState m_otaOverlay;
+    QTimer* m_pPromoLoopTimer{nullptr};
+    QRect m_lastOtaSocialRect;
+    QRect m_lastOtaLogoRect;
+
     bool m_rgbSplashEnabled{false};
     QString m_rgbSplashText{QStringLiteral("PHOENIX POWERED BY THE NIGHT WOLVES ENT")};
     QString m_rgbSplashFontFamily{QStringLiteral("Arial Black")};
@@ -186,7 +251,7 @@ class MasterVideoWidget : public QWidget {
     QRect m_lastOverlayTextRect;
     QRect m_lastCameraPipRect;
 
-    enum class DragTarget { None, LowerThird, OverlayText, CameraPip };
+    enum class DragTarget { None, LowerThird, OverlayText, CameraPip, OtaSocial, OtaLogo };
     DragTarget m_dragTarget{DragTarget::None};
     QPointF m_dragOffset;
 
@@ -208,4 +273,5 @@ class MasterVideoWidget : public QWidget {
     QPushButton* m_pBtnLowerThird{nullptr};
     QPushButton* m_pBtnOverlay{nullptr};
     QPushButton* m_pBtnRgbSplash{nullptr};
+    QPushButton* m_pBtnOtaSocial{nullptr};
 };
