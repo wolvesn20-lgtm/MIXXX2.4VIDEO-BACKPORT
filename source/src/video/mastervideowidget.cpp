@@ -1,4 +1,4 @@
-##include "video/mastervideowidget.h"
+#include "video/mastervideowidget.h"
 #include "video/videowidget.h"
 
 #include <QAction>
@@ -6,12 +6,14 @@
 #include <QCloseEvent>
 #include <QColorDialog>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFontComboBox>
 #include <QFontDialog>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -23,56 +25,118 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QScreen>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWindow>
+#include <QtDebug>
 #include <QtGlobal>
 #include <QtMath>
 #include <cmath>
 #include <functional>
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#include <QtMultimedia/QAbstractVideoSurface>
 #include <QtMultimedia/QCameraInfo>
+#include <QtMultimedia/QVideoFrame>
+#include <QtMultimedia/QVideoSurfaceFormat>
 #else
 #include <QtMultimedia/QCameraDevice>
 #include <QtMultimedia/QMediaDevices>
 #endif
 
 namespace {
-class RightClickMenuFilter : public QObject {
-  public:
-    RightClickMenuFilter(QWidget* target, std::function<void(QMenu&)> builder)
-            : QObject(target), m_target(target), m_builder(std::move(builder)) {}
 
-  protected:
-    bool eventFilter(QObject* obj, QEvent* event) override {
-        if (obj == m_target) {
-            if (event->type() == QEvent::MouseButtonPress) {
-                auto* me = static_cast<QMouseEvent*>(event);
-                if (me->button() == Qt::RightButton) {
-                    QMenu menu(m_target);
-                    m_builder(menu);
-                    menu.exec(me->globalPos());
-                    return true;
-                }
-            } else if (event->type() == QEvent::ContextMenu) {
-                event->accept();
-                return true;
-            }
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+class CameraFrameSurface : public QAbstractVideoSurface {
+  public:
+    explicit CameraFrameSurface(std::function<void(const QImage&)> onFrame, QObject* parent = nullptr)
+            : QAbstractVideoSurface(parent), m_onFrame(std::move(onFrame)) {}
+
+    QList<QVideoFrame::PixelFormat> supportedPixelFormats(
+            QAbstractVideoBuffer::HandleType handleType = QAbstractVideoBuffer::NoHandle) const override {
+        if (handleType != QAbstractVideoBuffer::NoHandle) {
+            return {};
         }
-        return QObject::eventFilter(obj, event);
+        return {
+            QVideoFrame::Format_ARGB32,
+            QVideoFrame::Format_ARGB32_Premultiplied,
+            QVideoFrame::Format_RGB32,
+            QVideoFrame::Format_RGB24,
+            QVideoFrame::Format_BGR32,
+            QVideoFrame::Format_BGRA32
+        };
+    }
+
+    bool present(const QVideoFrame& frame) override {
+        if (!frame.isValid()) {
+            return false;
+        }
+        QVideoFrame copy(frame);
+        if (!copy.map(QAbstractVideoBuffer::ReadOnly)) {
+            return false;
+        }
+        QImage::Format imgFormat = QVideoFrame::imageFormatFromPixelFormat(copy.pixelFormat());
+        QImage img;
+        if (imgFormat != QImage::Format_Invalid) {
+            img = QImage(copy.bits(), copy.width(), copy.height(), copy.bytesPerLine(), imgFormat).copy();
+        }
+        copy.unmap();
+
+        if (!img.isNull() && m_onFrame) {
+            m_onFrame(img);
+        }
+        return true;
     }
 
   private:
-    QWidget* m_target;
-    std::function<void(QMenu&)> m_builder;
+    std::function<void(const QImage&)> m_onFrame;
 };
+#endif
+
+QRect compute16x9Canvas(const QRect& bounds) {
+    if (bounds.width() <= 0 || bounds.height() <= 0) {
+        return bounds;
+    }
+    const double targetAspect = 16.0 / 9.0;
+    const double currentAspect = static_cast<double>(bounds.width()) / bounds.height();
+    int w = bounds.width();
+    int h = bounds.height();
+    if (currentAspect > targetAspect) {
+        w = static_cast<int>(h * targetAspect);
+    } else {
+        h = static_cast<int>(w / targetAspect);
+    }
+    int x = bounds.x() + (bounds.width() - w) / 2;
+    int y = bounds.y() + (bounds.height() - h) / 2;
+    return QRect(x, y, w, h);
+}
+
+QString transitionModeLabel(MasterVideoWidget::TransitionMode mode) {
+    switch (mode) {
+        case MasterVideoWidget::TransitionMode::Mix:            return QStringLiteral("Mix");
+        case MasterVideoWidget::TransitionMode::WipeHorizontal: return QStringLiteral("Wipe H");
+        case MasterVideoWidget::TransitionMode::WipeVertical:   return QStringLiteral("Wipe V");
+        case MasterVideoWidget::TransitionMode::Cut:            return QStringLiteral("Cut");
+        case MasterVideoWidget::TransitionMode::Zoom:           return QStringLiteral("Zoom");
+        case MasterVideoWidget::TransitionMode::LumaFade:       return QStringLiteral("Luma");
+        case MasterVideoWidget::TransitionMode::SlidePush:      return QStringLiteral("Slide");
+        case MasterVideoWidget::TransitionMode::RgbGlitch:      return QStringLiteral("Glitch");
+    }
+    return QStringLiteral("Mix");
+}
+
 } // namespace
+
+// ============================================================================
+// ProjectorWindow Implementation
+// ============================================================================
 
 ProjectorWindow::ProjectorWindow(MasterVideoWidget* pMaster, QWidget* parent)
         : QWidget(parent, Qt::Window),
@@ -126,10 +190,15 @@ void ProjectorWindow::closeEvent(QCloseEvent* event) {
     QWidget::closeEvent(event);
 }
 
+// ============================================================================
+// MasterVideoWidget Constructor & Destructor
+// ============================================================================
+
 MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         : QWidget(parent) {
     setAttribute(Qt::WA_OpaquePaintEvent);
-    setToolTip(QStringLiteral("Double-click: Pop out Phoenix Projector | Right-click: Edit Texts & Options"));
+    setMouseTracking(true);
+    setToolTip(QStringLiteral("Double-click: Pop out Phoenix Projector | Drag Overlays to Reposition"));
 
     m_pCrossfader = new ControlProxy(ConfigKey("[Master]", "crossfader"), this);
     m_pVol1 = new ControlProxy(ConfigKey("[Channel1]", "volume"), this);
@@ -172,12 +241,11 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
     m_pRgbSplashControl = new ControlObject(ConfigKey("[Master]", "video_rgb_splash"));
     m_pRgbSplashControl->set(0.0);
 
-    // Initialize OTA Social Profiles & Saved Settings
     initDefaultSocialProfiles();
     loadOverlaySettings();
 
     m_pPromoLoopTimer = new QTimer(this);
-    m_pPromoLoopTimer->setInterval(8000); // Cycle active social handles every 8s
+    m_pPromoLoopTimer->setInterval(8000);
     connect(m_pPromoLoopTimer, &QTimer::timeout, this, &MasterVideoWidget::onPromoLoopTimeout);
 
     buildQuickToolbar();
@@ -212,77 +280,7 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
             m_beatSyncEnabled = m_pBeatSyncControl->get() > 0.5;
         }
         if (m_pCameraSourceControl) {
-            m_cameraSource = qBound(0, static_cast<int>(m_pCameraSourceControl->get()), 3);
-        }
-        if (m_pLowerThirdControl) {
-            m_lowerThirdEnabled = m_pLowerThirdControl->get() > 0.5;
-        }
-        if (m_pOverlayControl) {
-            m_overlayEnabled = m_pOverlayControl->get() > 0.5;
-        }
-        if (m_pRgbSplashControl) {
-            m_rgbSplashEnabled = m_pRgbSplashControl->get() > 0.5;
-        }
-
-        auto pickNextRandomTransition = [this]() {
-            int nextMode = QRandomGenerator::global()->bounded(8);
-            if (nextMode == static_cast<int>(m_transition)) {
-                nextMode = (nextMode + 1) % 8;
-            }
-            setTransitionMode(static_cast<TransitionMode>(nextMode));
-        };
-
-        // Mode 1: Random on Beat (cycles on every beat pulse)
-        if (m_randomTransition) {
-            bool beatHit = (m_pBeatActive1 && m_pBeatActive1->get() > 0.5) ||
-                           (m_pBeatActive2 && m_pBeatActive2->get() > 0.5);
-            static bool prevBeat = false;
-            if (beatHit && !prevBeat) {
-                pickNextRandomTransition();
-            }
-            prevBeat = beatHit;
-        }
-
-        // Mode 2: Random Once Per Crossfader Sweep (latches when leaving -1.0 or +1.0)
-        if (m_randomSweepTransition && m_pCrossfader) {
-            double xf = m_pCrossfader->get();
-            bool inSweep = (xf > -0.98 && xf < 0.98);
-            static bool wasInSweep = false;
-            if (inSweep && !wasInSweep) {
-                pickNextRandomTransition();
-            }
-            wasInSweep = inSweep;
-        }
-
-        if (m_autoFadeActive && m_pCrossfader) {
-            double step = (m_fadeDurationMs > 0) ? (33.0 / m_fadeDurationMs) : 0.03;
-            m_autoFadeProgress += step;
-            if (m_autoFadeProgress >= 1.0) {
-                m_autoFadeProgress = 1.0;
-                m_autoFadeActive = false;
-            }
-            double nextXfader = m_autoFadeStart + (m_autoFadeTarget - m_autoFadeStart) * m_autoFadeProgress;
-            m_pCrossfader->set(nextXfader);
-        }
-
-        syncToolbarStates();
-        update();
-        if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
-            m_pProjectorWindow->update();
-        }
-    });
-    pRefreshTimer->start(33);
-}
-
-
-void MasterVideoWidget::setupUniqueButtonContextMenus() {
-    auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
-        if (!btn) {
-            return;
-        }
-        btn->setContextMenuPolicy(Qt::CustomContextMenu);
-        // Disconnect any previous connections so re-building never duplicates menus
-        QObject::disconnect(btn, &QWidget::customContextMenuRequested, nullptr, nullptr);
+tMenuRequested, nullptr, nullptr);
         QObject::connect(btn, &QWidget::customContextMenuRequested, btn, [btn, handler](const QPoint& pos) {
             handler(btn->mapToGlobal(pos));
         });
