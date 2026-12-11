@@ -282,7 +282,152 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         if (m_pRandomSweepControl) {
             m_randomSweepTransition = m_pRandomSweepControl->get() > 0.5;
         }
-        if (m_pBeatSyncControl) {
+            if (m_pBeatSyncControl) {
+        double currentBeat = m_pBeatSyncControl->get();
+        // Trigger on rising edge (beat flash 0 -> 1) when random mode is active
+        if (currentBeat > 0.5 && m_lastBeatState <= 0.5 && m_randomTransitionMode) {
+            if (m_beatsSinceLastTransition >= 4) {
+                int nextTrans = QRandomGenerator::global()->bounded(1, 6);
+                m_transitionType = static_cast<TransitionType>(nextTrans);
+                m_beatsSinceLastTransition = 0;
+                syncToolbarStates();
+            } else {
+                m_beatsSinceLastTransition++;
+            }
+        }
+        m_lastBeatState = currentBeat;
+    }
+
+    // --- 2. Pillar-Box Toolbar & Layout Positioning ---
+    int videoW = m_targetRect.width();
+    int videoH = m_targetRect.height();
+    int leftMargin = m_targetRect.left();
+    int rightMargin = width() - m_targetRect.right();
+
+    if (m_pTopToolbar) {
+        // Place inside pillar-box margin if wide enough, otherwise flush top-left
+        int tbX = (leftMargin >= m_pTopToolbar->width() + 10) ? (leftMargin - m_pTopToolbar->width()) / 2 : leftMargin + 8;
+        m_pTopToolbar->move(tbX, m_targetRect.top() + 8);
+    }
+
+    // --- 3. OTA Lower Thirds & Social Media Overlay ---
+    if (m_showLowerThird && !m_lowerThirdTitle.isEmpty()) {
+        painter.save();
+        int barHeight = qMax(48, videoH / 11);
+        int barY = m_targetRect.bottom() - barHeight - (videoH / 16);
+        int barX = m_targetRect.left() + (videoW / 20);
+        int barW = videoW - (videoW / 10);
+
+        // Sleek dark translucent backdrop with neon teal accent bar
+        QRect bgRect(barX, barY, barW, barHeight);
+        painter.fillRect(bgRect, QColor(12, 16, 22, 210));
+        painter.fillRect(QRect(barX, barY, 6, barHeight), QColor(0, 240, 255)); // #00F0FF accent
+
+        // Main Title & Subtitle
+        QFont titleFont(m_overlayFontFamily.isEmpty() ? "Sans Serif" : m_overlayFontFamily,
+                        qMax(12, barHeight / 3), QFont::Bold);
+        painter.setFont(titleFont);
+        painter.setPen(Qt::white);
+
+        int textLeft = barX + 18;
+        int socialReserve = m_showSocialIcons ? (barW / 3) : 16;
+        QRect titleRect(textLeft, barY + 4, barW - socialReserve - 18, barHeight / 2);
+        painter.drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter, m_lowerThirdTitle);
+
+        if (!m_lowerThirdSubtitle.isEmpty()) {
+            QFont subFont = titleFont;
+            subFont.setPointSize(qMax(9, barHeight / 4));
+            subFont.setBold(false);
+            painter.setFont(subFont);
+            painter.setPen(QColor(0, 240, 255));
+            QRect subRect(textLeft, barY + (barHeight / 2), barW - socialReserve - 18, barHeight / 2 - 4);
+            painter.drawText(subRect, Qt::AlignLeft | Qt::AlignVCenter, m_lowerThirdSubtitle);
+        }
+
+        // Social Media Handle & Icon Badge on the right side of the Lower Third
+        if (m_showSocialIcons && !m_socialHandle.isEmpty()) {
+            QFont socialFont = titleFont;
+            socialFont.setPointSize(qMax(10, barHeight / 4));
+            painter.setFont(socialFont);
+            painter.setPen(QColor(220, 230, 240));
+
+            QString badgeText = QString("[%1] %2").arg(m_socialPlatform.toUpper(), m_socialHandle);
+            QRect socialRect(barX + barW - socialReserve, barY, socialReserve - 16, barHeight);
+            painter.drawText(socialRect, Qt::AlignRight | Qt::AlignVCenter, badgeText);
+        }
+        painter.restore();
+    }
+
+    // --- 4. RGB Billboard Splash Screen Overlay ---
+    if (m_showBillboardSplash && !m_billboardText.isEmpty()) {
+        painter.save();
+        painter.fillRect(m_targetRect, QColor(0, 0, 0, 185));
+
+        // Cycling RGB border & glow effect
+        int hue = (QTime::currentTime().msecsSinceStartOfDay() / 10) % 360;
+        QColor rgbColor = QColor::fromHsv(hue, 255, 255);
+
+        QPen rgbPen(rgbColor, 4);
+        painter.setPen(rgbPen);
+        painter.drawRect(m_targetRect.adjusted(16, 16, -16, -16));
+
+        QFont splashFont(m_overlayFontFamily.isEmpty() ? "Sans Serif" : m_overlayFontFamily,
+                         qMax(20, videoH / 12), QFont::Black);
+        painter.setFont(splashFont);
+
+        // Subtle RGB drop shadow
+        painter.setPen(rgbColor);
+        painter.drawText(m_targetRect.adjusted(3, 3, 3, 3), Qt::AlignCenter | Qt::TextWordWrap, m_billboardText);
+
+        painter.setPen(Qt::white);
+        painter.drawText(m_targetRect, Qt::AlignCenter | Qt::TextWordWrap, m_billboardText);
+        painter.restore();
+    }
+
+    // --- 5. Optional Brand / DJ Logo Overlay ---
+    if (m_showLogoOverlay && !m_logoPixmap.isNull()) {
+        int logoW = videoW / 8;
+        QPixmap scaledLogo = m_logoPixmap.scaledToWidth(logoW, Qt::SmoothTransformation);
+        painter.setOpacity(0.85);
+        painter.drawPixmap(m_targetRect.right() - scaledLogo.width() - 20,
+                           m_targetRect.top() + 20, scaledLogo);
+        painter.setOpacity(1.0);
+    }
+
+    // --- 6. Recording Frame Feed & Live REC Indicator ---
+    if (m_isRecording && m_pRecorder) {
+        // Push clean composite frame before drawing on-screen REC badge
+        m_pRecorder->encodeVideoFrame(compositeFrame);
+
+        painter.save();
+        painter.setBrush(QColor(235, 30, 30));
+        painter.setPen(Qt::NoPen);
+        painter.drawEllipse(m_targetRect.left() + 18, m_targetRect.top() + 18, 12, 12);
+        painter.setPen(Qt::white);
+        painter.drawText(m_targetRect.left() + 36, m_targetRect.top() + 28, "REC");
+        painter.restore();
+    }
+}
+    // --- 2. Split Pillar-Box Toolbar Positioning ---
+    int videoW = m_targetRect.width();
+    int videoH = m_targetRect.height();
+    int leftMargin = m_targetRect.left();
+    int rightMargin = width() - m_targetRect.right();
+
+    if (m_pLeftToolbar) {
+        int leftX = (leftMargin >= m_pLeftToolbar->width() + 10)
+                ? (leftMargin - m_pLeftToolbar->width()) / 2
+                : leftMargin + 8;
+        m_pLeftToolbar->move(leftX, m_targetRect.top() + 8);
+    }
+
+    if (m_pRightToolbar) {
+        int rightX = (rightMargin >= m_pRightToolbar->width() + 10)
+                ? m_targetRect.right() + (rightMargin - m_pRightToolbar->width()) / 2
+                : m_targetRect.right() - m_pRightToolbar->width() - 8;
+        m_pRightToolbar->move(rightX, m_targetRect.top() + 8);
+}
+
 void MasterVideoWidget::setupUniqueButtonContextMenus() {
     auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
         if (!btn) return;
