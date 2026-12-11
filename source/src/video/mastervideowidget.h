@@ -153,12 +153,13 @@ class MasterVideoWidget : public QWidget {
     void renderRgbSplashLayer(QPainter& painter, const QRect& targetRect);
     void renderRecBadge(QPainter& painter, const QRect& targetRect);
 
-    // --- OTA Social & Overlay Helpers ---
+    // --- OTA Social, Overlay & Pre-Rec Helpers ---
     void initDefaultSocialProfiles();
     void loadOverlaySettings();
     void saveOverlaySettings();
     void triggerSocialOverlay(int profileIndex);
     void drawOtaSocialOverlays(QPainter& painter, const QRect& targetRect);
+    bool showPreRecSetupDialog();
     QColor generateRandomVibrantColor() const;
     QString formatSocialHandle(const QString& platformId, const QString& raw) const;
 
@@ -175,6 +176,7 @@ class MasterVideoWidget : public QWidget {
     ControlObject* m_pCueTransitionControl{nullptr};
     ControlObject* m_pAutoPlayControl{nullptr};
     ControlObject* m_pRandomTransitionControl{nullptr};
+    ControlObject* m_pRandomSweepControl{nullptr};
     ControlObject* m_pBeatSyncControl{nullptr};
     ControlObject* m_pCameraSourceControl{nullptr};
     ControlObject* m_pLowerThirdControl{nullptr};
@@ -187,7 +189,12 @@ class MasterVideoWidget : public QWidget {
     bool m_cueTransition{false};
     bool m_autoPlayEnabled{true};
     bool m_randomTransition{false};
+    bool m_randomSweepTransition{false};
     bool m_beatSyncEnabled{false};
+    double m_lastCrossfaderVal{0.0};
+    bool m_wasBeatActive{false};
+    int m_beatCounter{0};
+    int m_beatsPerTransition{16};
 
     // --- Camera State (0 = Off, 1 = USB/Built-in 1, 2 = USB 2, 3 = Wi-Fi Stream) ---
     int m_cameraSource{0};
@@ -203,12 +210,15 @@ class MasterVideoWidget : public QWidget {
     QString m_wifiCamUrl{QStringLiteral("http://192.168.0")};
     QImage m_latestCameraFrame;
 
-    // --- REC State (FFmpeg Pipe) ---
+    // --- REC State (FFmpeg Pipe & Pre-Rec Setup) ---
     bool m_isRecording{false};
     QProcess* m_pFfmpegProcess{nullptr};
     QString m_recordingOutputPath;
+    QString m_recSaveDir;
+    QString m_recFileName;
     int m_recWidth{1280};
     int m_recHeight{720};
+    int m_recAudioBitrateKbps{192};
 
     // --- Lower Third State & Styling ---
     bool m_lowerThirdEnabled{false};
