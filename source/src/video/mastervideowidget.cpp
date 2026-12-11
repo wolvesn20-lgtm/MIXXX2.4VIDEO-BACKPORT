@@ -1,11 +1,19 @@
-#include "video/mastervideowidget.h"
+##include "video/mastervideowidget.h"
 #include "video/videowidget.h"
 
 #include <QAction>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QColorDialog>
+#include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
 #include <QFileDialog>
+#include <QFontComboBox>
 #include <QFontDialog>
+#include <QFormLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -17,10 +25,15 @@
 #include <QNetworkRequest>
 #include <QRandomGenerator>
 #include <QScreen>
+#include <QSettings>
+#include <QSpinBox>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWindow>
 #include <QtGlobal>
 #include <QtMath>
+#include <cmath>
 #include <functional>
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -141,6 +154,9 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
     m_pRandomTransitionControl = new ControlObject(ConfigKey("[Master]", "video_random_transition"));
     m_pRandomTransitionControl->set(0.0);
 
+    m_pRandomSweepControl = new ControlObject(ConfigKey("[Master]", "video_random_sweep"));
+    m_pRandomSweepControl->set(0.0);
+
     m_pBeatSyncControl = new ControlObject(ConfigKey("[Master]", "video_beat_sync"));
     m_pBeatSyncControl->set(0.0);
 
@@ -156,9 +172,17 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
     m_pRgbSplashControl = new ControlObject(ConfigKey("[Master]", "video_rgb_splash"));
     m_pRgbSplashControl->set(0.0);
 
+    // Initialize OTA Social Profiles & Saved Settings
+    initDefaultSocialProfiles();
+    loadOverlaySettings();
+
+    m_pPromoLoopTimer = new QTimer(this);
+    m_pPromoLoopTimer->setInterval(8000); // Cycle active social handles every 8s
+    connect(m_pPromoLoopTimer, &QTimer::timeout, this, &MasterVideoWidget::onPromoLoopTimeout);
+
     buildQuickToolbar();
 
-        QTimer* pRefreshTimer = new QTimer(this);
+    QTimer* pRefreshTimer = new QTimer(this);
     connect(pRefreshTimer, &QTimer::timeout, this, [this]() {
         m_rgbPhase = (m_rgbPhase + 6) % 360;
 
@@ -181,6 +205,9 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         if (m_pRandomTransitionControl) {
             m_randomTransition = m_pRandomTransitionControl->get() > 0.5;
         }
+        if (m_pRandomSweepControl) {
+            m_randomSweepTransition = m_pRandomSweepControl->get() > 0.5;
+        }
         if (m_pBeatSyncControl) {
             m_beatSyncEnabled = m_pBeatSyncControl->get() > 0.5;
         }
@@ -196,19 +223,40 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         if (m_pRgbSplashControl) {
             m_rgbSplashEnabled = m_pRgbSplashControl->get() > 0.5;
         }
-        if (m_beatSyncEnabled && m_randomTransition) {
+
+        auto pickNextRandomTransition = [this]() {
+            int nextMode = QRandomGenerator::global()->bounded(8);
+            if (nextMode == static_cast<int>(m_transition)) {
+                nextMode = (nextMode + 1) % 8;
+            }
+            setTransitionMode(static_cast<TransitionMode>(nextMode));
+        };
+
+        // Mode 1: Random on Beat (cycles on every beat pulse)
+        if (m_randomTransition) {
             bool beatHit = (m_pBeatActive1 && m_pBeatActive1->get() > 0.5) ||
                            (m_pBeatActive2 && m_pBeatActive2->get() > 0.5);
             static bool prevBeat = false;
             if (beatHit && !prevBeat) {
-                int nextMode = QRandomGenerator::global()->bounded(8);
-                setTransitionMode(static_cast<TransitionMode>(nextMode));
+                pickNextRandomTransition();
             }
             prevBeat = beatHit;
         }
 
+        // Mode 2: Random Once Per Crossfader Sweep (latches when leaving -1.0 or +1.0)
+        if (m_randomSweepTransition && m_pCrossfader) {
+            double xf = m_pCrossfader->get();
+            bool inSweep = (xf > -0.98 && xf < 0.98);
+            static bool wasInSweep = false;
+            if (inSweep && !wasInSweep) {
+                pickNextRandomTransition();
+            }
+            wasInSweep = inSweep;
+        }
+
         if (m_autoFadeActive && m_pCrossfader) {
-            m_autoFadeProgress += 0.03;
+            double step = (m_fadeDurationMs > 0) ? (33.0 / m_fadeDurationMs) : 0.03;
+            m_autoFadeProgress += step;
             if (m_autoFadeProgress >= 1.0) {
                 m_autoFadeProgress = 1.0;
                 m_autoFadeActive = false;
@@ -225,6 +273,7 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
     });
     pRefreshTimer->start(33);
 }
+
 
 void MasterVideoWidget::setupUniqueButtonContextMenus() {
     auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
