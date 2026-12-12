@@ -571,7 +571,6 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
             editLowerThirdText();
         }
     });
-
     // 7. OTA SOCIAL: Configure Social Profiles, Logo & Cycle Handle
     bindRightClick(m_pBtnOtaSocial, [this, menuStyle](const QPoint& globalPos) {
         QMenu menu;
@@ -592,16 +591,6 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
             m_otaOverlay.logoNormPos = QPointF(0.82, 0.05);
             saveOverlaySettings();
             update();
-        }
-    });
-
-    // 9. RGB SPLASH: Edit RGB Billboard Text
-    bindRightClick(m_pBtnRgbSplash, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu;
-        menu.setStyleSheet(menuStyle);
-        QAction* editAct = menu.addAction(QStringLiteral("Edit RGB Splash Text..."));
-        if (menu.exec(globalPos) == editAct) {
-            editSplashText();
         }
     });
 
