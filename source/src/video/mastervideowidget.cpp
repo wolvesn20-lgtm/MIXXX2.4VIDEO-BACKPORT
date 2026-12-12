@@ -250,7 +250,7 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
     m_pPromoLoopTimer = new QTimer(this);
     m_pPromoLoopTimer->setInterval(8000);
     connect(m_pPromoLoopTimer, &QTimer::timeout, this, &MasterVideoWidget::onPromoLoopTimeout);
-    if (m_otaPromoLoopEnabled) {
+    if (m_otaOverlay.promoLoopActive) {
         m_pPromoLoopTimer->start();
     }
 
