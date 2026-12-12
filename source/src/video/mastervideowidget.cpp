@@ -364,68 +364,84 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         painter.fillRect(m_targetRect, QColor(0, 0, 0, 185));
 
         // Cycling RGB border & glow effect
-        int hue = (QTime::currentTime().msecsSinceStartOfDay() / 10) % 360;
-        QColor rgbColor = QColor::fromHsv(hue, 255, 255);
+        if (m_pBeatSyncControl) {
+            m_beatSyncEnabled = m_pBeatSyncControl->get() > 0.5;
+        }
+        if (m_pCameraSourceControl) {
+            int wantCam = static_cast<int>(m_pCameraSourceControl->get());
+            if (wantCam != m_cameraSource) {
+                if (wantCam == 0) {
+                    stopCameraDevice();
+                } else if (wantCam == 1 || wantCam == 2) {
+                    startUsbCamera(wantCam - 1);
+                } else if (wantCam == 3) {
+                    startWifiCamera(m_wifiCamUrl);
+                }
+            }
+        }
+        if (m_pLowerThirdControl) {
+            m_lowerThirdEnabled = m_pLowerThirdControl->get() > 0.5;
+        }
+        if (m_pOverlayControl) {
+            m_overlayEnabled = m_pOverlayControl->get() > 0.5;
+        }
+        if (m_pRgbSplashControl) {
+            m_rgbSplashEnabled = m_pRgbSplashControl->get() > 0.5;
+        }
 
-        QPen rgbPen(rgbColor, 4);
-        painter.setPen(rgbPen);
-        painter.drawRect(m_targetRect.adjusted(16, 16, -16, -16));
+        // Beat-synced random transition / sweep check
+        if (m_beatSyncEnabled && (m_randomTransition || m_randomSweepTransition)) {
+            bool beat1 = m_pBeatActive1 && (m_pBeatActive1->get() > 0.5);
+            bool beat2 = m_pBeatActive2 && (m_pBeatActive2->get() > 0.5);
+            bool isBeatNow = beat1 || beat2;
 
-        QFont splashFont(m_overlayFontFamily.isEmpty() ? "Sans Serif" : m_overlayFontFamily,
-                         qMax(20, videoH / 12), QFont::Black);
-        painter.setFont(splashFont);
+            if (isBeatNow && !m_wasBeatActive) {
+                m_beatCounter++;
+                if (m_beatCounter >= m_beatsPerTransition) {
+                    m_beatCounter = 0;
+                    int nextMode = QRandomGenerator::global()->bounded(0, 8);
+                    setTransitionMode(static_cast<TransitionMode>(nextMode));
+                }
+            }
+            m_wasBeatActive = isBeatNow;
+        }
 
-        // Subtle RGB drop shadow
-        painter.setPen(rgbColor);
-        painter.drawText(m_targetRect.adjusted(3, 3, 3, 3), Qt::AlignCenter | Qt::TextWordWrap, m_billboardText);
-
-        painter.setPen(Qt::white);
-        painter.drawText(m_targetRect, Qt::AlignCenter | Qt::TextWordWrap, m_billboardText);
-        painter.restore();
-    }
-
-    // --- 5. Optional Brand / DJ Logo Overlay ---
-    if (m_showLogoOverlay && !m_logoPixmap.isNull()) {
-        int logoW = videoW / 8;
-        QPixmap scaledLogo = m_logoPixmap.scaledToWidth(logoW, Qt::SmoothTransformation);
-        painter.setOpacity(0.85);
-        painter.drawPixmap(m_targetRect.right() - scaledLogo.width() - 20,
-                           m_targetRect.top() + 20, scaledLogo);
-        painter.setOpacity(1.0);
-    }
-
-    // --- 6. Recording Frame Feed & Live REC Indicator ---
-    if (m_isRecording && m_pRecorder) {
-        // Push clean composite frame before drawing on-screen REC badge
-        m_pRecorder->encodeVideoFrame(compositeFrame);
-
-        painter.save();
-        painter.setBrush(QColor(235, 30, 30));
-        painter.setPen(Qt::NoPen);
-        painter.drawEllipse(m_targetRect.left() + 18, m_targetRect.top() + 18, 12, 12);
-        painter.setPen(Qt::white);
-        painter.drawText(m_targetRect.left() + 36, m_targetRect.top() + 28, "REC");
-        painter.restore();
-    }
+        syncToolbarStates();
+        update();
+        if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
+            m_pProjectorWindow->update();
+        }
+    });
+    pRefreshTimer->start(33);
 }
-    // --- 2. Split Pillar-Box Toolbar Positioning ---
-    int videoW = m_targetRect.width();
-    int videoH = m_targetRect.height();
-    int leftMargin = m_targetRect.left();
-    int rightMargin = width() - m_targetRect.right();
 
-    if (m_pLeftToolbar) {
-        int leftX = (leftMargin >= m_pLeftToolbar->width() + 10)
-                ? (leftMargin - m_pLeftToolbar->width()) / 2
-                : leftMargin + 8;
-        m_pLeftToolbar->move(leftX, m_targetRect.top() + 8);
+MasterVideoWidget::~MasterVideoWidget() {
+    stopCameraDevice();
+    if (m_pFfmpegProcess) {
+        if (m_pFfmpegProcess->state() == QProcess::Running) {
+            m_pFfmpegProcess->closeWriteChannel();
+            m_pFfmpegProcess->waitForFinished(1500);
+            m_pFfmpegProcess->kill();
+        }
+        delete m_pFfmpegProcess;
+        m_pFfmpegProcess = nullptr;
     }
-
-    if (m_pRightToolbar) {
-        int rightX = (rightMargin >= m_pRightToolbar->width() + 10)
-                ? m_targetRect.right() + (rightMargin - m_pRightToolbar->width()) / 2
-                : m_targetRect.right() - m_pRightToolbar->width() - 8;
-        m_pRightToolbar->move(rightX, m_targetRect.top() + 8);
+    if (m_pProjectorWindow) {
+        m_pProjectorWindow->close();
+        delete m_pProjectorWindow;
+        m_pProjectorWindow = nullptr;
+    }
+    delete m_pTransitionControl;
+    delete m_pUpfaderPreviewControl;
+    delete m_pCueTransitionControl;
+    delete m_pAutoPlayControl;
+    delete m_pRandomTransitionControl;
+    delete m_pRandomSweepControl;
+    delete m_pBeatSyncControl;
+    delete m_pCameraSourceControl;
+    delete m_pLowerThirdControl;
+    delete m_pOverlayControl;
+    delete m_pRgbSplashControl;
 }
 
 void MasterVideoWidget::setupUniqueButtonContextMenus() {
