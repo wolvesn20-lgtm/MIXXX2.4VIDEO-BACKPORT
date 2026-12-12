@@ -581,7 +581,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         }
     });
 
-        // 7. OTA SOCIAL: Configure Social Profiles, Logo & Cycle Handle
+    // 7. OTA SOCIAL: Configure Social Profiles, Logo & Cycle Handle
     bindRightClick(m_pBtnOtaSocial, [this, menuStyle](const QPoint& globalPos) {
         QMenu menu;
         menu.setStyleSheet(menuStyle);
