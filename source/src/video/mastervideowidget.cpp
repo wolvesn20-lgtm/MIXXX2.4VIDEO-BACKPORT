@@ -388,15 +388,6 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         if (m_pRgbSplashControl) {
             m_rgbSplashEnabled = m_pRgbSplashControl->get() > 0.5;
         }
-
-        // Beat-synced random transition / sweep check
-        if (m_beatSyncEnabled && (m_randomTransition || m_randomSweepTransition)) {
-            bool beat1 = m_pBeatActive1 && (m_pBeatActive1->get() > 0.5);
-            bool beat2 = m_pBeatActive2 && (m_pBeatActive2->get() > 0.5);
-            bool isBeatNow = beat1 || beat2;
-
-            if (isBeatNow && !m_wasBeatActive) {
-                m_beatCounter++;
         if (m_pBeatSyncControl) {
             m_beatSyncEnabled = m_pBeatSyncControl->get() > 0.5;
         }
