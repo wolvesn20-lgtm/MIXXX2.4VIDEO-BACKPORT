@@ -397,6 +397,39 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
 
             if (isBeatNow && !m_wasBeatActive) {
                 m_beatCounter++;
+        if (m_pBeatSyncControl) {
+            m_beatSyncEnabled = m_pBeatSyncControl->get() > 0.5;
+        }
+        if (m_pCameraSourceControl) {
+            int wantCam = static_cast<int>(m_pCameraSourceControl->get());
+            if (wantCam != m_cameraSource) {
+                if (wantCam == 0) {
+                    stopCameraDevice();
+                } else if (wantCam == 1 || wantCam == 2) {
+                    startUsbCamera(wantCam - 1);
+                } else if (wantCam == 3) {
+                    startWifiCamera(m_wifiCamUrl);
+                }
+            }
+        }
+        if (m_pLowerThirdControl) {
+            m_lowerThirdEnabled = m_pLowerThirdControl->get() > 0.5;
+        }
+        if (m_pOverlayControl) {
+            m_overlayEnabled = m_pOverlayControl->get() > 0.5;
+        }
+        if (m_pRgbSplashControl) {
+            m_rgbSplashEnabled = m_pRgbSplashControl->get() > 0.5;
+        }
+
+        // Beat-synced random transition / sweep check
+        if (m_beatSyncEnabled && (m_randomTransition || m_randomSweepTransition)) {
+            bool beat1 = m_pBeatActive1 && (m_pBeatActive1->get() > 0.5);
+            bool beat2 = m_pBeatActive2 && (m_pBeatActive2->get() > 0.5);
+            bool isBeatNow = beat1 || beat2;
+
+            if (isBeatNow && !m_wasBeatActive) {
+                m_beatCounter++;
                 if (m_beatCounter >= m_beatsPerTransition) {
                     m_beatCounter = 0;
                     int nextMode = QRandomGenerator::global()->bounded(0, 8);
