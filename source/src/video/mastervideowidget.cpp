@@ -548,7 +548,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         }
     });
 
-    // 7. OTA SOCIAL: Configure Social Profiles, Logo & Cycle Handle
+        // 7. OTA SOCIAL: Configure Social Profiles, Logo & Cycle Handle
     bindRightClick(m_pBtnOtaSocial, [this, menuStyle](const QPoint& globalPos) {
         QMenu menu;
         menu.setStyleSheet(menuStyle);
@@ -557,48 +557,16 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         QAction* resetAct = menu.addAction(QStringLiteral("Reset Badge & Logo Positions"));
         QAction* chosen = menu.exec(globalPos);
         if (chosen == cfgAct) {
-            openSocialManagerDialog();
+            openOverlayManagerDialog();
         } else if (chosen == nextAct) {
-            m_otaSocialEnabled = true;
+            m_otaOverlay.socialVisible = true;
             onPromoLoopTimeout();
             syncToolbarStates();
             update();
         } else if (chosen == resetAct) {
-            m_otaSocialPos = QPointF(0.04, 0.86);
-            m_otaLogoPos = QPointF(0.82, 0.05);
+            m_otaOverlay.socialNormPos = QPointF(0.04, 0.80);
+            m_otaOverlay.logoNormPos = QPointF(0.82, 0.05);
             saveOverlaySettings();
-            update();
-        }
-    });
-
-    // 8. OVERLAY: Cycle Style / Reset Position
-    bindRightClick(m_pBtnOverlay, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu;
-        menu.setStyleSheet(menuStyle);
-        QAction* cycleAct = menu.addAction(QStringLiteral("Cycle Overlay Style (Neon / Scanlines / Text)"));
-        QAction* textAct = menu.addAction(QStringLiteral("Edit Custom Overlay Text..."));
-        QAction* resetPosAct = menu.addAction(QStringLiteral("Reset Overlay Position"));
-        QAction* chosen = menu.exec(globalPos);
-        if (chosen == cycleAct) {
-            m_overlayStyle = (m_overlayStyle + 1) % 3;
-            m_overlayEnabled = true;
-            if (m_pOverlayControl) m_pOverlayControl->set(1.0);
-            syncToolbarStates();
-            update();
-        } else if (chosen == textAct) {
-            bool ok = false;
-            QString txt = QInputDialog::getText(this, QStringLiteral("Custom Overlay Text"),
-                    QStringLiteral("Overlay Label:"), QLineEdit::Normal, m_overlayText, &ok);
-            if (ok && !txt.trimmed().isEmpty()) {
-                m_overlayText = txt.trimmed();
-                m_overlayStyle = 2;
-                m_overlayEnabled = true;
-                if (m_pOverlayControl) m_pOverlayControl->set(1.0);
-                syncToolbarStates();
-                update();
-            }
-        } else if (chosen == resetPosAct) {
-            m_overlayTextPos = QPointF(0.05, 0.05);
             update();
         }
     });
