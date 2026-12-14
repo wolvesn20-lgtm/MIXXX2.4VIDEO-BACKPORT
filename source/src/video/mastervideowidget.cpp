@@ -357,63 +357,6 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         }
         painter.restore();
     }
-
-    // --- 4. RGB Billboard Splash Screen Overlay ---
-    if (m_showBillboardSplash && !m_billboardText.isEmpty()) {
-        painter.save();
-        painter.fillRect(m_targetRect, QColor(0, 0, 0, 185));
-
-        // Cycling RGB border & glow effect
-        if (m_pBeatSyncControl) {
-            m_beatSyncEnabled = m_pBeatSyncControl->get() > 0.5;
-        }
-        if (m_pCameraSourceControl) {
-            int wantCam = static_cast<int>(m_pCameraSourceControl->get());
-            if (wantCam != m_cameraSource) {
-                if (wantCam == 0) {
-                    stopCameraDevice();
-                } else if (wantCam == 1 || wantCam == 2) {
-                    startUsbCamera(wantCam - 1);
-                } else if (wantCam == 3) {
-                    startWifiCamera(m_wifiCamUrl);
-                }
-            }
-        }
-        if (m_pLowerThirdControl) {
-            m_lowerThirdEnabled = m_pLowerThirdControl->get() > 0.5;
-        }
-        if (m_pOverlayControl) {
-            m_overlayEnabled = m_pOverlayControl->get() > 0.5;
-        }
-        if (m_pRgbSplashControl) {
-            m_rgbSplashEnabled = m_pRgbSplashControl->get() > 0.5;
-        }
-        
-        if (m_pBeatSyncControl) {
-            m_beatSyncEnabled = m_pBeatSyncControl->get() > 0.5;
-        }
-        if (m_pCameraSourceControl) {
-            int wantCam = static_cast<int>(m_pCameraSourceControl->get());
-            if (wantCam != m_cameraSource) {
-                if (wantCam == 0) {
-                    stopCameraDevice();
-                } else if (wantCam == 1 || wantCam == 2) {
-                    startUsbCamera(wantCam - 1);
-                } else if (wantCam == 3) {
-                    startWifiCamera(m_wifiCamUrl);
-                }
-            }
-        }
-        if (m_pLowerThirdControl) {
-            m_lowerThirdEnabled = m_pLowerThirdControl->get() > 0.5;
-        }
-        if (m_pOverlayControl) {
-            m_overlayEnabled = m_pOverlayControl->get() > 0.5;
-        }
-        if (m_pRgbSplashControl) {
-            m_rgbSplashEnabled = m_pRgbSplashControl->get() > 0.5;
-        }
-
         // Beat-synced random transition / sweep check
         if (m_beatSyncEnabled && (m_randomTransition || m_randomSweepTransition)) {
             bool beat1 = m_pBeatActive1 && (m_pBeatActive1->get() > 0.5);
