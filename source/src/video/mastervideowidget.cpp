@@ -1392,4 +1392,5 @@ void MasterVideoWidget::mouseReleaseEvent(QMouseEvent* event) {
         m_dragTarget = DragTarget::None;
         setCursor(Qt::ArrowCursor);
     }
-    
+    QWidget::mouseReleaseEvent(event);
+}
