@@ -344,19 +344,10 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
             painter.drawText(subRect, Qt::AlignLeft | Qt::AlignVCenter, m_lowerThirdSubtitle);
         }
 
-        // Social Media Handle & Icon Badge on the right side of the Lower Third
-        if (m_showSocialIcons && !m_socialHandle.isEmpty()) {
-            QFont socialFont = titleFont;
-            socialFont.setPointSize(qMax(10, barHeight / 4));
-            painter.setFont(socialFont);
-            painter.setPen(QColor(220, 230, 240));
-
-            QString badgeText = QString("[%1] %2").arg(m_socialPlatform.toUpper(), m_socialHandle);
-            QRect socialRect(barX + barW - socialReserve, barY, socialReserve - 16, barHeight);
-            painter.drawText(socialRect, Qt::AlignRight | Qt::AlignVCenter, badgeText);
+                if (m_pRgbSplashControl) {
+            m_rgbSplashEnabled = m_pRgbSplashControl->get() > 0.5;
         }
-        painter.restore();
-    }
+
         // Beat-synced random transition / sweep check
         if (m_beatSyncEnabled && (m_randomTransition || m_randomSweepTransition)) {
             bool beat1 = m_pBeatActive1 && (m_pBeatActive1->get() > 0.5);
