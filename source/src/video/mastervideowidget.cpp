@@ -1337,7 +1337,6 @@ void MasterVideoWidget::mousePressEvent(QMouseEvent* event) {
             m_dragOffset = QPointF(event->pos() - m_lastOtaLogoRect.topLeft());
             setCursor(Qt::ClosedHandCursor);
             return;
-}
         }
         if (m_lowerThirdEnabled && m_lastLowerThirdRect.contains(event->pos())) {
             m_dragTarget = DragTarget::LowerThird;
