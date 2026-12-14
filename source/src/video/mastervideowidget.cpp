@@ -282,69 +282,28 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         if (m_pRandomSweepControl) {
             m_randomSweepTransition = m_pRandomSweepControl->get() > 0.5;
         }
-            if (m_pBeatSyncControl) {
-        double currentBeat = m_pBeatSyncControl->get();
-        // Trigger on rising edge (beat flash 0 -> 1) when random mode is active
-        if (currentBeat > 0.5 && m_lastBeatState <= 0.5 && m_randomTransitionMode) {
-            if (m_beatsSinceLastTransition >= 4) {
-                int nextTrans = QRandomGenerator::global()->bounded(1, 6);
-                m_transitionType = static_cast<TransitionType>(nextTrans);
-                m_beatsSinceLastTransition = 0;
-                syncToolbarStates();
-            } else {
-                m_beatsSinceLastTransition++;
+         if (m_pBeatSyncControl) {
+            m_beatSyncEnabled = m_pBeatSyncControl->get() > 0.5;
+        }
+        if (m_pCameraSourceControl) {
+            int wantCam = static_cast<int>(m_pCameraSourceControl->get());
+            if (wantCam != m_cameraSource) {
+                if (wantCam == 0) {
+                    stopCameraDevice();
+                } else if (wantCam == 1 || wantCam == 2) {
+                    startUsbCamera(wantCam - 1);
+                } else if (wantCam == 3) {
+                    startWifiCamera(m_wifiCamUrl);
+                }
             }
         }
-        m_lastBeatState = currentBeat;
-    }
-
-    // --- 2. Pillar-Box Toolbar & Layout Positioning ---
-    int videoW = m_targetRect.width();
-    int videoH = m_targetRect.height();
-    int leftMargin = m_targetRect.left();
-    int rightMargin = width() - m_targetRect.right();
-
-    if (m_pTopToolbar) {
-        // Place inside pillar-box margin if wide enough, otherwise flush top-left
-        int tbX = (leftMargin >= m_pTopToolbar->width() + 10) ? (leftMargin - m_pTopToolbar->width()) / 2 : leftMargin + 8;
-        m_pTopToolbar->move(tbX, m_targetRect.top() + 8);
-    }
-
-    // --- 3. OTA Lower Thirds & Social Media Overlay ---
-    if (m_showLowerThird && !m_lowerThirdTitle.isEmpty()) {
-        painter.save();
-        int barHeight = qMax(48, videoH / 11);
-        int barY = m_targetRect.bottom() - barHeight - (videoH / 16);
-        int barX = m_targetRect.left() + (videoW / 20);
-        int barW = videoW - (videoW / 10);
-
-        // Sleek dark translucent backdrop with neon teal accent bar
-        QRect bgRect(barX, barY, barW, barHeight);
-        painter.fillRect(bgRect, QColor(12, 16, 22, 210));
-        painter.fillRect(QRect(barX, barY, 6, barHeight), QColor(0, 240, 255)); // #00F0FF accent
-
-        // Main Title & Subtitle
-        QFont titleFont(m_overlayFontFamily.isEmpty() ? "Sans Serif" : m_overlayFontFamily,
-                        qMax(12, barHeight / 3), QFont::Bold);
-        painter.setFont(titleFont);
-        painter.setPen(Qt::white);
-
-        int textLeft = barX + 18;
-        int socialReserve = m_showSocialIcons ? (barW / 3) : 16;
-        QRect titleRect(textLeft, barY + 4, barW - socialReserve - 18, barHeight / 2);
-        painter.drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter, m_lowerThirdTitle);
-
-        if (!m_lowerThirdSubtitle.isEmpty()) {
-            QFont subFont = titleFont;
-            subFont.setPointSize(qMax(9, barHeight / 4));
-            subFont.setBold(false);
-            painter.setFont(subFont);
-            painter.setPen(QColor(0, 240, 255));
-            QRect subRect(textLeft, barY + (barHeight / 2), barW - socialReserve - 18, barHeight / 2 - 4);
-            painter.drawText(subRect, Qt::AlignLeft | Qt::AlignVCenter, m_lowerThirdSubtitle);
+        if (m_pLowerThirdControl) {
+            m_lowerThirdEnabled = m_pLowerThirdControl->get() > 0.5;
         }
-
-                if (m_pRgbSplashControl) {
+        if (m_pOverlayControl) {
+            m_overlayEnabled = m_pOverlayControl->get() > 0.5;
+        }
+        if (m_pRgbSplashControl) {
             m_rgbSplashEnabled = m_pRgbSplashControl->get() > 0.5;
         }
 
@@ -372,6 +331,35 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         }
     });
     pRefreshTimer->start(33);
+}
+
+MasterVideoWidget::~MasterVideoWidget() {
+    stopCameraDevice();
+    if (m_pFfmpegProcess) {
+        if (m_pFfmpegProcess->state() == QProcess::Running) {
+            m_pFfmpegProcess->closeWriteChannel();
+            m_pFfmpegProcess->waitForFinished(1500);
+            m_pFfmpegProcess->kill();
+        }
+        delete m_pFfmpegProcess;
+        m_pFfmpegProcess = nullptr;
+    }
+    if (m_pProjectorWindow) {
+        m_pProjectorWindow->close();
+        delete m_pProjectorWindow;
+        m_pProjectorWindow = nullptr;
+    }
+    delete m_pTransitionControl;
+    delete m_pUpfaderPreviewControl;
+    delete m_pCueTransitionControl;
+    delete m_pAutoPlayControl;
+    delete m_pRandomTransitionControl;
+    delete m_pRandomSweepControl;
+    delete m_pBeatSyncControl;
+    delete m_pCameraSourceControl;
+    delete m_pLowerThirdControl;
+    delete m_pOverlayControl;
+    delete m_pRgbSplashControl;
 }
 
 MasterVideoWidget::~MasterVideoWidget() {
