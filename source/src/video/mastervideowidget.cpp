@@ -362,35 +362,6 @@ MasterVideoWidget::~MasterVideoWidget() {
     delete m_pRgbSplashControl;
 }
 
-MasterVideoWidget::~MasterVideoWidget() {
-    stopCameraDevice();
-    if (m_pFfmpegProcess) {
-        if (m_pFfmpegProcess->state() == QProcess::Running) {
-            m_pFfmpegProcess->closeWriteChannel();
-            m_pFfmpegProcess->waitForFinished(1500);
-            m_pFfmpegProcess->kill();
-        }
-        delete m_pFfmpegProcess;
-        m_pFfmpegProcess = nullptr;
-    }
-    if (m_pProjectorWindow) {
-        m_pProjectorWindow->close();
-        delete m_pProjectorWindow;
-        m_pProjectorWindow = nullptr;
-    }
-    delete m_pTransitionControl;
-    delete m_pUpfaderPreviewControl;
-    delete m_pCueTransitionControl;
-    delete m_pAutoPlayControl;
-    delete m_pRandomTransitionControl;
-    delete m_pRandomSweepControl;
-    delete m_pBeatSyncControl;
-    delete m_pCameraSourceControl;
-    delete m_pLowerThirdControl;
-    delete m_pOverlayControl;
-    delete m_pRgbSplashControl;
-}
-
 void MasterVideoWidget::setupUniqueButtonContextMenus() {
     auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
         if (!btn) return;
