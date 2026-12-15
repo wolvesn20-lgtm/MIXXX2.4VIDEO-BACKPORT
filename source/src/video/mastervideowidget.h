@@ -618,3 +618,312 @@ void MasterVideoWidget::startUsbCamera(int deviceIndex) {
         m_pCameraSourceControl->set(static_cast<double>(m_cameraSource));
     }
     syncToolbarStates();
+    update();
+#else
+    Q_UNUSED(deviceIndex);
+#endif
+}
+
+void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
+    stopCameraDevice();
+    m_wifiCamUrl = streamUrl;
+    m_mjpegBuffer.clear();
+
+    QNetworkRequest request{QUrl(streamUrl)};
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    m_pWifiCamReply = m_pNetManager->get(request);
+
+    connect(m_pWifiCamReply, &QNetworkReply::readyRead, this, [this]() {
+        if (!m_pWifiCamReply) {
+            return;
+        }
+        m_mjpegBuffer.append(m_pWifiCamReply->readAll());
+        while (true) {
+            int start = m_mjpegBuffer.indexOf("\xFF\xD8");
+            if (start < 0) {
+                m_mjpegBuffer.clear();
+                break;
+            }
+            int end = m_mjpegBuffer.indexOf("\xFF\xD9", start + 2);
+            if (end < 0) {
+                if (start > 0) {
+                    m_mjpegBuffer.remove(0, start);
+                }
+                break;
+            }
+            QByteArray jpegData = m_mjpegBuffer.mid(start, end - start + 2);
+            m_mjpegBuffer.remove(0, end + 2);
+            QImage frame;
+            if (frame.loadFromData(jpegData, "JPEG")) {
+                m_latestCameraFrame = frame;
+                update();
+            }
+        }
+    });
+
+    m_cameraSource = 3;
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->set(3.0);
+    }
+    syncToolbarStates();
+}
+
+void MasterVideoWidget::stopCameraDevice() {
+    if (m_pUsbCaptureTimer) {
+        m_pUsbCaptureTimer->stop();
+    }
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    if (m_pUsbImageCapture) {
+        delete m_pUsbImageCapture;
+        m_pUsbImageCapture = nullptr;
+    }
+#endif
+    if (m_pUsbCamera) {
+        m_pUsbCamera->stop();
+        delete m_pUsbCamera;
+        m_pUsbCamera = nullptr;
+    }
+    if (m_pWifiCamReply) {
+        m_pWifiCamReply->abort();
+        m_pWifiCamReply->deleteLater();
+        m_pWifiCamReply = nullptr;
+    }
+    m_mjpegBuffer.clear();
+    m_latestCameraFrame = QImage();
+    m_cameraSource = 0;
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->set(0.0);
+    }
+}
+// ============================================================================
+// Canvas Helper & Composite Video Renderer
+// ============================================================================
+namespace {
+QRect compute16x9Canvas(const QRect& bounds) {
+    if (!bounds.isValid() || bounds.width() <= 0 || bounds.height() <= 0) {
+        return bounds;
+    }
+    const double targetAspect = 16.0 / 9.0;
+    const double currentAspect = static_cast<double>(bounds.width()) / bounds.height();
+    int w = bounds.width();
+    int h = bounds.height();
+    if (currentAspect > targetAspect) {
+        w = static_cast<int>(h * targetAspect);
+    } else {
+        h = static_cast<int>(w / targetAspect);
+    }
+    const int x = bounds.left() + (bounds.width() - w) / 2;
+    const int y = bounds.top() + (bounds.height() - h) / 2;
+    return QRect(x, y, w, h);
+}
+} // namespace
+
+void MasterVideoWidget::drawCentered(QPainter& painter, const QRect& targetRect, const QImage& img, double opacity) {
+    if (img.isNull() || opacity <= 0.001 || !targetRect.isValid()) {
+        return;
+    }
+    painter.save();
+    painter.setOpacity(qBound(0.0, opacity, 1.0));
+    QImage scaled = img.scaled(targetRect.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const int x = targetRect.left() + (targetRect.width() - scaled.width()) / 2;
+    const int y = targetRect.top() + (targetRect.height() - scaled.height()) / 2;
+    painter.drawImage(x, y, scaled);
+    painter.restore();
+}
+
+void MasterVideoWidget::renderComposite(QPainter& painter, const QRect& targetRect, bool isProjectorOutput) {
+    painter.fillRect(targetRect, Qt::black);
+    const QRect canvas = compute16x9Canvas(targetRect);
+    if (!canvas.isValid()) {
+        return;
+    }
+
+    const QImage frame1 = VideoDecoder::getCurrentFrame(0);
+    const QImage frame2 = VideoDecoder::getCurrentFrame(1);
+
+    const double xf = m_pCrossfader ? qBound(-1.0, m_pCrossfader->get(), 1.0) : 0.0;
+    const double mix = (xf + 1.0) * 0.5; // 0.0 = Deck 1, 1.0 = Deck 2
+
+    if (!frame1.isNull() || !frame2.isNull()) {
+        switch (m_transition) {
+            case TransitionMode::Mix:
+                drawCentered(painter, canvas, frame1, 1.0 - mix);
+                drawCentered(painter, canvas, frame2, mix);
+                break;
+
+            case TransitionMode::Cut:
+                drawCentered(painter, canvas, (mix < 0.5) ? frame1 : frame2, 1.0);
+                break;
+
+            case TransitionMode::WipeHorizontal: {
+                drawCentered(painter, canvas, frame1, 1.0);
+                if (!frame2.isNull() && mix > 0.0) {
+                    int wipeW = static_cast<int>(canvas.width() * mix);
+                    painter.save();
+                    painter.setClipRect(canvas.left(), canvas.top(), wipeW, canvas.height());
+                    drawCentered(painter, canvas, frame2, 1.0);
+                    painter.restore();
+                }
+                break;
+            }
+
+            case TransitionMode::WipeVertical: {
+                drawCentered(painter, canvas, frame1, 1.0);
+                if (!frame2.isNull() && mix > 0.0) {
+                    int wipeH = static_cast<int>(canvas.height() * mix);
+                    painter.save();
+                    painter.setClipRect(canvas.left(), canvas.top(), canvas.width(), wipeH);
+                    drawCentered(painter, canvas, frame2, 1.0);
+                    painter.restore();
+                }
+                break;
+            }
+
+            case TransitionMode::Zoom: {
+                drawCentered(painter, canvas, frame1, 1.0 - mix);
+                if (!frame2.isNull() && mix > 0.01) {
+                    double scale = 0.5 + (0.5 * mix);
+                    int zw = static_cast<int>(canvas.width() * scale);
+                    int zh = static_cast<int>(canvas.height() * scale);
+                    QRect zRect(canvas.center().x() - zw / 2, canvas.center().y() - zh / 2, zw, zh);
+                    drawCentered(painter, zRect, frame2, mix);
+                }
+                break;
+            }
+
+            case TransitionMode::LumaFade: {
+                if (mix < 0.5) {
+                    drawCentered(painter, canvas, frame1, 1.0 - (mix * 2.0));
+                } else {
+                    drawCentered(painter, canvas, frame2, (mix - 0.5) * 2.0);
+                }
+                break;
+            }
+
+            case TransitionMode::SlidePush: {
+                int offset = static_cast<int>(canvas.width() * mix);
+                drawCentered(painter, canvas.translated(-offset, 0), frame1, 1.0);
+                drawCentered(painter, canvas.translated(canvas.width() - offset, 0), frame2, 1.0);
+                break;
+            }
+
+            case TransitionMode::RgbGlitch: {
+                drawCentered(painter, canvas, frame1, 1.0 - mix);
+                int jitter = static_cast<int>(std::sin(mix * 31.4159) * 18.0 * (1.0 - std::abs(xf)));
+                drawCentered(painter, canvas.translated(jitter, 0), frame2, mix);
+                break;
+            }
+        }
+    }
+
+    if (m_cameraSource > 0) {
+        renderCameraLayer(painter, canvas);
+    }
+    if (m_overlayEnabled) {
+        renderOverlayLayer(painter, canvas);
+    }
+    if (m_lowerThirdEnabled) {
+        renderLowerThirdLayer(painter, canvas);
+    }
+    if (m_rgbSplashEnabled) {
+        renderRgbSplashLayer(painter, canvas);
+    }
+
+    drawOtaSocialOverlays(painter, canvas);
+
+    if (m_isRecording && !isProjectorOutput) {
+        renderRecBadge(painter, canvas);
+    }
+}
+
+// ============================================================================
+// Visual Overlay & Camera Layer Painters
+// ============================================================================
+void MasterVideoWidget::renderCameraLayer(QPainter& painter, const QRect& targetRect) {
+    if (m_latestCameraFrame.isNull()) {
+        return;
+    }
+    if (!m_cameraPipMode) {
+        m_lastCameraPipRect = QRect();
+        drawCentered(painter, targetRect, m_latestCameraFrame, 1.0);
+        return;
+    }
+
+    const int pipW = qMax(120, static_cast<int>(targetRect.width() * 0.28));
+    const int pipH = static_cast<int>(pipW * 9.0 / 16.0);
+    const int px = targetRect.left() + static_cast<int>(m_cameraPipPos.x() * targetRect.width());
+    const int py = targetRect.top() + static_cast<int>(m_cameraPipPos.y() * targetRect.height());
+    m_lastCameraPipRect = QRect(px, py, pipW, pipH);
+
+    painter.save();
+    painter.setPen(QPen(QColor(232, 93, 4), 2));
+    painter.drawRect(m_lastCameraPipRect);
+    drawCentered(painter, m_lastCameraPipRect, m_latestCameraFrame, 1.0);
+    painter.restore();
+}
+
+void MasterVideoWidget::renderOverlayLayer(QPainter& painter, const QRect& targetRect) {
+    if (m_overlayStyle == 1 && !m_overlayPixmap.isNull()) {
+        drawCentered(painter, targetRect, m_overlayPixmap.toImage(), 0.9);
+        return;
+    }
+
+    const double scaleFactor = (targetRect.height() / 720.0) * m_overlayScale;
+    QFont font(m_overlayFontFamily, qMax(12, static_cast<int>(28 * scaleFactor)), QFont::Bold);
+    QFontMetrics fm(font);
+    const int textW = fm.horizontalAdvance(m_overlayText) + 24;
+    const int textH = fm.height() + 12;
+    const int ox = targetRect.left() + static_cast<int>(m_overlayTextPos.x() * targetRect.width());
+    const int oy = targetRect.top() + static_cast<int>(m_overlayTextPos.y() * targetRect.height());
+    m_lastOverlayTextRect = QRect(ox, oy, textW, textH);
+
+    painter.save();
+    painter.setFont(font);
+    painter.setPen(Qt::black);
+    painter.drawText(m_lastOverlayTextRect.adjusted(2, 2, 2, 2), Qt::AlignCenter, m_overlayText);
+    painter.setPen(m_overlayColor);
+    painter.drawText(m_lastOverlayTextRect, Qt::AlignCenter, m_overlayText);
+    painter.restore();
+}
+
+void MasterVideoWidget::renderLowerThirdLayer(QPainter& painter, const QRect& targetRect) {
+    const double scaleFactor = (targetRect.height() / 720.0) * m_lowerThirdScale;
+    QFont titleFont(m_lowerThirdFontFamily, qMax(11, static_cast<int>(22 * scaleFactor)), QFont::Bold);
+    QFont subFont(m_lowerThirdFontFamily, qMax(9, static_cast<int>(13 * scaleFactor)), QFont::Normal);
+
+    QFontMetrics fmT(titleFont);
+    QFontMetrics fmS(subFont);
+    const int boxW = qMax(fmT.horizontalAdvance(m_lowerThirdTitle), fmS.horizontalAdvance(m_lowerThirdSubtitle)) + static_cast<int>(44 * scaleFactor);
+    const int boxH = fmT.height() + fmS.height() + static_cast<int>(16 * scaleFactor);
+
+    const int lx = targetRect.left() + static_cast<int>(m_lowerThirdPos.x() * targetRect.width());
+    const int ly = targetRect.top() + static_cast<int>(m_lowerThirdPos.y() * targetRect.height());
+    m_lastLowerThirdRect = QRect(lx, ly, boxW, boxH);
+
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setBrush(QColor(16, 16, 24, 215));
+    painter.setPen(QPen(m_lowerThirdAccentColor, 2));
+    painter.drawRoundedRect(m_lastLowerThirdRect, 6, 6);
+
+    painter.setBrush(m_lowerThirdAccentColor);
+    painter.setPen(Qt::NoPen);
+    painter.drawRect(lx, ly, static_cast<int>(8 * scaleFactor), boxH);
+
+    painter.setPen(Qt::white);
+    painter.setFont(titleFont);
+    painter.drawText(lx + static_cast<int>(18 * scaleFactor), ly + fmT.ascent() + static_cast<int>(6 * scaleFactor), m_lowerThirdTitle);
+
+    painter.setPen(QColor(215, 220, 230));
+    painter.setFont(subFont);
+    painter.drawText(lx + static_cast<int>(18 * scaleFactor), ly + fmT.height() + fmS.ascent() + static_cast<int>(8 * scaleFactor), m_lowerThirdSubtitle);
+    painter.restore();
+}
+
+void MasterVideoWidget::renderRgbSplashLayer(QPainter& painter, const QRect& targetRect) {
+    const double scaleFactor = (targetRect.height() / 720.0) * m_rgbSplashScale;
+    QFont font(m_rgbSplashFontFamily, qMax(12, static_cast<int>(24 * scaleFactor)), QFont::Bold);
+    QColor rgbColor = QColor::fromHsv(m_rgbPhase, 235, 255);
+
+    painter.save();
+    painter.setFont(font);
