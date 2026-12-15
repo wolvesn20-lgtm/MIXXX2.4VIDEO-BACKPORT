@@ -1154,3 +1154,250 @@ void MasterVideoWidget::drawOtaSocialOverlays(QPainter& painter, const QRect& ta
     painter.drawText(textX, by + fmTitle.height() + fmSub.ascent() + static_cast<int>(8 * scaleFactor), prof.subtitle);
     painter.restore();
 }
+void MasterVideoWidget::openOverlayManagerDialog() {
+    initDefaultSocialProfiles();
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("PhoenixVJ — OTA Social & Watermark Manager"));
+    dlg.setMinimumWidth(440);
+    dlg.setStyleSheet(QStringLiteral(
+            "QDialog { background-color: #16161D; color: #EAEAEF; }"
+            "QLabel { color: #EAEAEF; font-size: 12px; }"
+            "QLineEdit, QComboBox, QDoubleSpinBox { background-color: #22222C; color: #FFFFFF; "
+            "border: 1px solid #3C3C4A; border-radius: 4px; padding: 4px; }"
+            "QPushButton { background-color: #E85D04; color: #FFFFFF; border-radius: 4px; padding: 6px 12px; font-weight: bold; }"));
+
+    QVBoxLayout* mainLayout = new QVBoxLayout(&dlg);
+    QFormLayout* form = new QFormLayout();
+
+    QComboBox* profileCombo = new QComboBox(&dlg);
+    for (const auto& p : m_otaOverlay.profiles) {
+        profileCombo->addItem(p.displayName);
+    }
+    profileCombo->setCurrentIndex(qBound(0, m_otaOverlay.activeSocialIndex, m_otaOverlay.profiles.size() - 1));
+
+    QLineEdit* handleEdit = new QLineEdit(m_otaOverlay.profiles[profileCombo->currentIndex()].handle, &dlg);
+    QLineEdit* subtitleEdit = new QLineEdit(m_otaOverlay.profiles[profileCombo->currentIndex()].subtitle, &dlg);
+
+    connect(profileCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [&](int idx) {
+        if (idx >= 0 && idx < m_otaOverlay.profiles.size()) {
+            handleEdit->setText(m_otaOverlay.profiles[idx].handle);
+            subtitleEdit->setText(m_otaOverlay.profiles[idx].subtitle);
+        }
+    });
+
+    QComboBox* animCombo = new QComboBox(&dlg);
+    animCombo->addItems({QStringLiteral("Slide Left"), QStringLiteral("Slide Up"), QStringLiteral("Fade"),
+            QStringLiteral("RGB Pulse"), QStringLiteral("Random Each Trigger")});
+    animCombo->setCurrentIndex(static_cast<int>(m_otaOverlay.animMode));
+
+    QCheckBox* promoLoopCheck = new QCheckBox(QStringLiteral("Auto-cycle social banners every 12s"), &dlg);
+    promoLoopCheck->setChecked(m_otaOverlay.promoLoopActive);
+
+    QCheckBox* logoVisCheck = new QCheckBox(QStringLiteral("Show Corner Logo / Watermark"), &dlg);
+    logoVisCheck->setChecked(m_otaOverlay.logoVisible);
+
+    QPushButton* browseLogoBtn = new QPushButton(QStringLiteral("Select Logo PNG..."), &dlg);
+    QString selectedLogoPath = m_otaOverlay.logoPath;
+    connect(browseLogoBtn, &QPushButton::clicked, &dlg, [&]() {
+        QString file = QFileDialog::getOpenFileName(&dlg, QStringLiteral("Choose Watermark Logo"), QString(),
+                QStringLiteral("Images (*.png *.jpg *.jpeg *.webp)"));
+        if (!file.isEmpty()) {
+            selectedLogoPath = file;
+        }
+    });
+
+    QDoubleSpinBox* logoScaleSpin = new QDoubleSpinBox(&dlg);
+    logoScaleSpin->setRange(0.2, 3.0);
+    logoScaleSpin->setSingleStep(0.1);
+    logoScaleSpin->setValue(m_otaOverlay.logoScale);
+
+    form->addRow(QStringLiteral("Platform:"), profileCombo);
+    form->addRow(QStringLiteral("Handle:"), handleEdit);
+    form->addRow(QStringLiteral("Subtitle:"), subtitleEdit);
+    form->addRow(QStringLiteral("Animation:"), animCombo);
+    form->addRow(QString(), promoLoopCheck);
+    form->addRow(QString(), logoVisCheck);
+    form->addRow(QStringLiteral("Watermark:"), browseLogoBtn);
+    form->addRow(QStringLiteral("Logo Scale:"), logoScaleSpin);
+    mainLayout->addLayout(form);
+
+    QHBoxLayout* btnRow = new QHBoxLayout();
+    QPushButton* triggerNowBtn = new QPushButton(QStringLiteral("Trigger Banner Now"), &dlg);
+    QPushButton* saveCloseBtn = new QPushButton(QStringLiteral("Save & Close"), &dlg);
+    btnRow->addWidget(triggerNowBtn);
+    btnRow->addStretch(1);
+    btnRow->addWidget(saveCloseBtn);
+    mainLayout->addLayout(btnRow);
+
+    auto applyChanges = [&]() {
+        int idx = profileCombo->currentIndex();
+        if (idx >= 0 && idx < m_otaOverlay.profiles.size()) {
+            m_otaOverlay.profiles[idx].handle = handleEdit->text().trimmed();
+            m_otaOverlay.profiles[idx].subtitle = subtitleEdit->text().trimmed();
+            m_otaOverlay.activeSocialIndex = idx;
+        }
+        m_otaOverlay.animMode = static_cast<OverlayAnim>(animCombo->currentIndex());
+        m_otaOverlay.promoLoopActive = promoLoopCheck->isChecked();
+        if (m_pPromoLoopTimer) {
+            if (m_otaOverlay.promoLoopActive) {
+                m_pPromoLoopTimer->start(12000);
+            } else {
+                m_pPromoLoopTimer->stop();
+            }
+        }
+        m_otaOverlay.logoVisible = logoVisCheck->isChecked();
+        m_otaOverlay.logoScale = static_cast<float>(logoScaleSpin->value());
+        if (!selectedLogoPath.isEmpty() && selectedLogoPath != m_otaOverlay.logoPath) {
+            m_otaOverlay.logoPath = selectedLogoPath;
+            m_otaOverlay.logoImage.load(m_otaOverlay.logoPath);
+        }
+        saveOverlaySettings();
+        update();
+    };
+
+    connect(triggerNowBtn, &QPushButton::clicked, &dlg, [&]() {
+        applyChanges();
+        triggerSocialOverlay(profileCombo->currentIndex());
+    });
+
+    connect(saveCloseBtn, &QPushButton::clicked, &dlg, [&]() {
+        applyChanges();
+        dlg.accept();
+    });
+
+    dlg.exec();
+}
+
+// ============================================================================
+// Text Editors & Pre-Rec Setup Dialog
+// ============================================================================
+void MasterVideoWidget::editSplashText() {
+    bool ok = false;
+    QString text = QInputDialog::getText(this, QStringLiteral("RGB Splash Banner"),
+            QStringLiteral("Splash Text:"), QLineEdit::Normal, m_rgbSplashText, &ok);
+    if (ok && !text.trimmed().isEmpty()) {
+        m_rgbSplashText = text.trimmed();
+        update();
+    }
+}
+
+void MasterVideoWidget::editLowerThirdText() {
+    bool okTitle = false;
+    QString title = QInputDialog::getText(this, QStringLiteral("Lower-Third Title"),
+            QStringLiteral("Main Title:"), QLineEdit::Normal, m_lowerThirdTitle, &okTitle);
+    if (!okTitle) {
+        return;
+    }
+    bool okSub = false;
+    QString sub = QInputDialog::getText(this, QStringLiteral("Lower-Third Subtitle"),
+            QStringLiteral("Subtitle:"), QLineEdit::Normal, m_lowerThirdSubtitle, &okSub);
+    if (okSub) {
+        m_lowerThirdTitle = title.trimmed();
+        m_lowerThirdSubtitle = sub.trimmed();
+        saveOverlaySettings();
+        update();
+    }
+}
+
+bool MasterVideoWidget::showPreRecSetupDialog() {
+    if (m_recSaveDir.isEmpty()) {
+        m_recSaveDir = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    }
+    if (m_recFileName.isEmpty()) {
+        m_recFileName = QStringLiteral("PhoenixVJ_%1.mp4")
+                                .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss")));
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("PhoenixVJ — Video Recording Setup"));
+    QFormLayout* form = new QFormLayout(&dlg);
+
+    QLineEdit* fileEdit = new QLineEdit(m_recFileName, &dlg);
+    QComboBox* resCombo = new QComboBox(&dlg);
+    resCombo->addItems({QStringLiteral("1280x720 (720p HD)"), QStringLiteral("1920x1080 (1080p Full HD)")});
+    resCombo->setCurrentIndex(m_recWidth == 1920 ? 1 : 0);
+
+    form->addRow(QStringLiteral("File Name:"), fileEdit);
+    form->addRow(QStringLiteral("Resolution:"), resCombo);
+
+    QHBoxLayout* row = new QHBoxLayout();
+    QPushButton* okBtn = new QPushButton(QStringLiteral("Start Recording"), &dlg);
+    QPushButton* cancelBtn = new QPushButton(QStringLiteral("Cancel"), &dlg);
+    row->addWidget(okBtn);
+    row->addWidget(cancelBtn);
+    form->addRow(row);
+
+    connect(okBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
+    connect(cancelBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+
+    if (dlg.exec() != QDialog::Accepted) {
+        return false;
+    }
+
+    m_recFileName = fileEdit->text().trimmed();
+    if (resCombo->currentIndex() == 1) {
+        m_recWidth = 1920;
+        m_recHeight = 1080;
+    } else {
+        m_recWidth = 1280;
+        m_recHeight = 720;
+    }
+    m_recordingOutputPath = QDir(m_recSaveDir).filePath(m_recFileName);
+    return true;
+}
+
+// ============================================================================
+// Qt Widget Events (Paint, Resize, Context Menu & Dragging)
+// ============================================================================
+void MasterVideoWidget::enterEvent(QEvent* event) {
+    QWidget::enterEvent(event);
+    if (m_pLeftToolbar) {
+        m_pLeftToolbar->show();
+    }
+    if (m_pRightToolbar) {
+        m_pRightToolbar->show();
+    }
+}
+
+void MasterVideoWidget::leaveEvent(QEvent* event) {
+    QWidget::leaveEvent(event);
+    if (!m_toolbarPinned) {
+        if (m_pLeftToolbar) {
+            m_pLeftToolbar->hide();
+        }
+        if (m_pRightToolbar) {
+            m_pRightToolbar->hide();
+        }
+    }
+}
+
+void MasterVideoWidget::paintEvent(QPaintEvent* event) {
+    Q_UNUSED(event);
+    QPainter painter(this);
+    renderComposite(painter, rect(), false);
+}
+
+void MasterVideoWidget::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    updateToolbarGeometry();
+}
+
+void MasterVideoWidget::mouseDoubleClickEvent(QMouseEvent* event) {
+    Q_UNUSED(event);
+    toggleProjectorWindow();
+}
+
+void MasterVideoWidget::contextMenuEvent(QContextMenuEvent* event) {
+    QMenu menu(this);
+    menu.setStyleSheet(QStringLiteral(
+            "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
+            "QMenu::item { padding: 5px 14px; }"
+            "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }"));
+
+    QAction* projAct = menu.addAction(QStringLiteral("Toggle Projector Output Window"));
+    connect(projAct, &QAction::triggered, this, &MasterVideoWidget::toggleProjectorWindow);
+
+    QAction* pinAct = menu.addAction(QStringLiteral("Pin Side Toolbars"));
+    pinAct->setCheckable(true);
+    pinAct->setChecked(m_toolbarPinned);
