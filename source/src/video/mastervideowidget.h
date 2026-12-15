@@ -1401,3 +1401,90 @@ void MasterVideoWidget::contextMenuEvent(QContextMenuEvent* event) {
     QAction* pinAct = menu.addAction(QStringLiteral("Pin Side Toolbars"));
     pinAct->setCheckable(true);
     pinAct->setChecked(m_toolbarPinned);
+    connect(pinAct, &QAction::triggered, this, [this](bool checked) {
+        m_toolbarPinned = checked;
+        updateToolbarGeometry();
+    });
+
+    menu.addSeparator();
+    QAction* otaAct = menu.addAction(QStringLiteral("OTA Social & Watermark Manager..."));
+    connect(otaAct, &QAction::triggered, this, &MasterVideoWidget::openOverlayManagerDialog);
+
+    QAction* l3rdAct = menu.addAction(QStringLiteral("Edit Lower-Third Text..."));
+    connect(l3rdAct, &QAction::triggered, this, &MasterVideoWidget::editLowerThirdText);
+
+    QAction* splashAct = menu.addAction(QStringLiteral("Edit RGB Splash Text..."));
+    connect(splashAct, &QAction::triggered, this, &MasterVideoWidget::editSplashText);
+
+    menu.exec(event->globalPos());
+}
+
+void MasterVideoWidget::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton) {
+        if (m_otaOverlay.socialVisible && m_lastOtaSocialRect.contains(event->pos())) {
+            m_dragTarget = DragTarget::OtaSocial;
+            m_dragOffset = QPointF(event->pos() - m_lastOtaSocialRect.topLeft());
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+        if (m_otaOverlay.logoVisible && m_lastOtaLogoRect.contains(event->pos())) {
+            m_dragTarget = DragTarget::OtaLogo;
+            m_dragOffset = QPointF(event->pos() - m_lastOtaLogoRect.topLeft());
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+        if (m_lowerThirdEnabled && m_lastLowerThirdRect.contains(event->pos())) {
+            m_dragTarget = DragTarget::LowerThird;
+            m_dragOffset = QPointF(event->pos() - m_lastLowerThirdRect.topLeft());
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+        if (m_overlayEnabled && m_overlayStyle == 2 && m_lastOverlayTextRect.contains(event->pos())) {
+            m_dragTarget = DragTarget::OverlayText;
+            m_dragOffset = QPointF(event->pos() - m_lastOverlayTextRect.topLeft());
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+        if (m_cameraSource > 0 && m_cameraPipMode && m_lastCameraPipRect.contains(event->pos())) {
+            m_dragTarget = DragTarget::CameraPip;
+            m_dragOffset = QPointF(event->pos() - m_lastCameraPipRect.topLeft());
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void MasterVideoWidget::mouseMoveEvent(QMouseEvent* event) {
+    if (m_dragTarget != DragTarget::None) {
+        const QRect canvas = compute16x9Canvas(rect());
+        if (canvas.width() > 0 && canvas.height() > 0) {
+            QPointF newTopLeft = QPointF(event->pos()) - m_dragOffset;
+            double normX = qBound(0.0, (newTopLeft.x() - canvas.left()) / canvas.width(), 0.92);
+            double normY = qBound(0.0, (newTopLeft.y() - canvas.top()) / canvas.height(), 0.92);
+
+            if (m_dragTarget == DragTarget::OtaSocial)        m_otaOverlay.socialNormPos = QPointF(normX, normY);
+            else if (m_dragTarget == DragTarget::OtaLogo)     m_otaOverlay.logoNormPos = QPointF(normX, normY);
+            else if (m_dragTarget == DragTarget::LowerThird)  m_lowerThirdPos = QPointF(normX, normY);
+            else if (m_dragTarget == DragTarget::OverlayText) m_overlayTextPos = QPointF(normX, normY);
+            else if (m_dragTarget == DragTarget::CameraPip)   m_cameraPipPos = QPointF(normX, normY);
+
+            update();
+            return;
+        }
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+void MasterVideoWidget::mouseReleaseEvent(QMouseEvent* event) {
+    if (m_dragTarget != DragTarget::None) {
+        if (m_dragTarget == DragTarget::OtaSocial ||
+            m_dragTarget == DragTarget::OtaLogo ||
+            m_dragTarget == DragTarget::LowerThird) {
+            saveOverlaySettings();
+        }
+        m_dragTarget = DragTarget::None;
+        setCursor(Qt::ArrowCursor);
+    }
+    QWidget::mouseReleaseEvent(event);
+}
