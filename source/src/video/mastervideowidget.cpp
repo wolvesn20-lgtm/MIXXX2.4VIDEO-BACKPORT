@@ -1,7 +1,6 @@
 #include "video/mastervideowidget.h"
 
 #include <QApplication>
-#include <QCameraInfo>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QDateTime>
