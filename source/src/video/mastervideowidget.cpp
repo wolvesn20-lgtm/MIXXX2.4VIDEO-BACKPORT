@@ -50,18 +50,19 @@
 namespace {
 
 QString transitionModeLabel(MasterVideoWidget::TransitionMode mode) {
-    switch (mode) {
-        case MasterVideoWidget::TransitionMode::Mix: return QStringLiteral("Mix");
-        case MasterVideoWidget::TransitionMode::WipeH: return QStringLiteral("Wipe H");
-        case MasterVideoWidget::TransitionMode::WipeV: return QStringLiteral("Wipe V");
-        case MasterVideoWidget::TransitionMode::Cut: return QStringLiteral("Cut");
-        case MasterVideoWidget::TransitionMode::Zoom: return QStringLiteral("Zoom");
-        case MasterVideoWidget::TransitionMode::LumaFade: return QStringLiteral("Luma");
-        case MasterVideoWidget::TransitionMode::SlidePush: return QStringLiteral("Slide");
-        case MasterVideoWidget::TransitionMode::RgbGlitch: return QStringLiteral("Glitch");
+    switch (static_cast<int>(mode)) {
+        case 0: return QStringLiteral("Mix");
+        case 1: return QStringLiteral("Wipe H");
+        case 2: return QStringLiteral("Wipe V");
+        case 3: return QStringLiteral("Cut");
+        case 4: return QStringLiteral("Zoom");
+        case 5: return QStringLiteral("Luma");
+        case 6: return QStringLiteral("Slide");
+        case 7: return QStringLiteral("Glitch");
         default: return QStringLiteral("Mix");
     }
 }
+
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 class CameraFrameSurface : public QAbstractVideoSurface {
