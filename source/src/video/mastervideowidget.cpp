@@ -897,22 +897,104 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         if (reply && reply->error() != QNetworkReply::NoError &&
                 reply->error() != QNetworkReply::OperationCanceledError) {
-            qWarning() << "[PhoenixVJ] Wi-Fi Camera stream error:" << reply->errorString();
-        }
-        if (reply == m_pWifiCamReply) {
-            m_pWifiCamReply = nullptr;
-            m_cameraSource = 0;
-            if (m_pCameraSourceControl) {
-                m_pCameraSourceControl->set(0.0);
-            }
-            syncToolbarStates();
-            update();
-        }
-        if (reply) {
-            reply->deleteLater();
-        }
-    });
+void MasterVideoWidget::stopCameraDevice() {
+    if (m_pUsbCaptureTimer) {
+        m_pUsbCaptureTimer->stop();
+    }
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    if (m_pUsbImageCapture) {
+        delete m_pUsbImageCapture;
+        m_pUsbImageCapture = nullptr;
+    }
+    if (m_pUsbCamera) {
+        m_pUsbCamera->stop();
+        delete m_pUsbCamera;
+        m_pUsbCamera = nullptr;
+    }
+#endif
+    if (m_pWifiCamReply) {
+        QNetworkReply* reply = m_pWifiCamReply;
+        m_pWifiCamReply = nullptr;
+        reply->abort();
+        reply->deleteLater();
+    }
+    m_mjpegBuffer.clear();
+    m_latestCameraFrame = QImage();
+    m_cameraSource = 0;
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->set(0.0);
+    }
+    syncToolbarStates();
+    update();
 }
+
+void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
+    stopCameraDevice();
+    if (!m_pNetManager) {
+        m_pNetManager = new QNetworkAccessManager(this);
+    }
+
+    QUrl parsedUrl = QUrl::fromUserInput(streamUrl.trimmed());
+    if (!parsedUrl.isValid() || parsedUrl.host().isEmpty()) {
+        qWarning() << "[PhoenixVJ] Invalid Wi-Fi Camera URL:" << streamUrl;
+        syncToolbarStates();
+        return;
+    }
+
+    if (parsedUrl.path().isEmpty() || parsedUrl.path() == QStringLiteral("/")) {
+        if (parsedUrl.port() == 4747) {
+            parsedUrl.setPath(QStringLiteral("/mjpegfeed"));
+        } else {
+            if (parsedUrl.port() == -1) {
+                parsedUrl.setPort(8080);
+            }
+            parsedUrl.setPath(QStringLiteral("/video"));
+        }
+    }
+
+    m_wifiCamUrl = parsedUrl.toString();
+    m_mjpegBuffer.clear();
+    m_latestCameraFrame = QImage();
+    m_cameraSource = 3;
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->set(3.0);
+    }
+    syncToolbarStates();
+    update();
+
+    QNetworkRequest request(parsedUrl);
+    request.setRawHeader("User-Agent", "PhoenixVJ-Mixxx/2.4");
+    request.setRawHeader("Connection", "keep-alive");
+    request.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
+
+    QPointer<QNetworkReply> reply = m_pNetManager->get(request);
+    m_pWifiCamReply = reply;
+
+    connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
+        if (!reply || reply != m_pWifiCamReply) return;
+        m_mjpegBuffer.append(reply->readAll());
+
+        if (m_mjpegBuffer.size() > 2 * 1024 * 1024) {
+            m_mjpegBuffer.clear();
+            return;
+        }
+
+        const QByteArray soi = QByteArray::fromHex("ffd8");
+        const QByteArray eoi = QByteArray::fromHex("ffd9");
+
+        bool gotFrame = false;
+        while (true) {
+            int start = m_mjpegBuffer.indexOf(soi);
+            if (start < 0) {
+                m_mjpegBuffer.clear();
+                break;
+            }
+            int end = m_mjpegBuffer.indexOf(eoi, start + 2);
+            if (end < 0) {
+                if (start > 0) m_mjpegBuffer.remove(0, start);
+                break;
+            }
+            // ... keep the rest of your MJPEG frame extraction loop here ...
 
 // ============================================================================
 // Toolbar Sync, Layout & Window Events
