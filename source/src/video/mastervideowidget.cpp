@@ -48,6 +48,38 @@
 #include "video/videodecoder.h"
 
 namespace {
+#include <QAbstractVideoSurface>
+#include <QCamera>
+#include <QCameraImageCapture>
+#include <QCameraInfo>
+#include <QVideoFrame>
+#include <QVideoWidget>
+
+namespace {
+
+// 1. Place your custom QAbstractVideoSurface class here (from your first snippet)
+// Make sure the class header line (e.g., class CameraVideoSurface : public QAbstractVideoSurface { ... }) is intact above m_onFrame!
+
+// 2. Place compute16x9Canvas right below it
+QRect compute16x9Canvas(const QRect& bounds) {
+    if (bounds.width() <= 0 || bounds.height() <= 0) {
+        return bounds;
+    }
+    const double targetAspect = 16.0 / 9.0;
+    const double currentAspect = static_cast<double>(bounds.width()) / bounds.height();
+    int w = bounds.width();
+    int h = bounds.height();
+    if (currentAspect > targetAspect) {
+        w = static_cast<int>(h * targetAspect);
+    } else {
+        h = static_cast<int>(w / targetAspect);
+    }
+    int x = bounds.x() + (bounds.width() - w) / 2;
+    int y = bounds.y() + (bounds.height() - h) / 2;
+    return QRect(x, y, w, h);
+}
+
+} // namespace
 
 QString transitionModeLabel(MasterVideoWidget::TransitionMode mode) {
     switch (static_cast<int>(mode)) {
