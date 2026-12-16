@@ -4,6 +4,7 @@
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDesktopWidget>
 #include <QDialog>
 #include <QDir>
@@ -17,45 +18,39 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
+#include <QProcess>
+#include <QPushButton>
 #include <QRandomGenerator>
 #include <QScreen>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QtGlobal>
 #include <cmath>
-
-#include <QDesktopServices>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
-#include <QPainter>
-#include <QPointer>
-#include <QProcess>
-#include <QPushButton>
-#include <QTimer>
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #include <QtMultimedia/QAbstractVideoSurface>
 #include <QtMultimedia/QCamera>
+#include <QtMultimedia/QCameraImageCapture>
 #include <QtMultimedia/QCameraInfo>
 #include <QtMultimedia/QVideoFrame>
 #include <QtMultimedia/QVideoSurfaceFormat>
+#include <QtMultimediaWidgets/QVideoWidget>
 #endif
 
 #include "video/videodecoder.h"
 
 namespace {
-#include <QAbstractVideoSurface>
-#include <QCamera>
-#include <QCameraImageCapture>
-#include <QCameraInfo>
-#include <QVideoFrame>
-#include <QVideoWidget>
 
-namespace {
 
 // 1. Place your custom QAbstractVideoSurface class here (from your first snippet)
 // Make sure the class header line (e.g., class CameraVideoSurface : public QAbstractVideoSurface { ... }) is intact above m_onFrame!
