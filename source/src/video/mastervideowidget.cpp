@@ -27,65 +27,97 @@
 #include <QVBoxLayout>
 #include <cmath>
 
+#include <QDesktopServices>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPainter>
+#include <QPointer>
+#include <QProcess>
+#include <QPushButton>
+#include <QTimer>
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#include <QtMultimedia/QAbstractVideoSurface>
+#include <QtMultimedia/QCamera>
+#include <QtMultimedia/QCameraInfo>
+#include <QtMultimedia/QVideoFrame>
+#include <QtMultimedia/QVideoSurfaceFormat>
+#endif
+
 #include "video/videodecoder.h"
+
+namespace {
+
+QString transitionModeLabel(MasterVideoWidget::TransitionMode mode) {
+    switch (mode) {
+        case MasterVideoWidget::TransitionMode::Mix: return QStringLiteral("Mix");
+        case MasterVideoWidget::TransitionMode::WipeH: return QStringLiteral("Wipe H");
+        case MasterVideoWidget::TransitionMode::WipeV: return QStringLiteral("Wipe V");
+        case MasterVideoWidget::TransitionMode::Cut: return QStringLiteral("Cut");
+        case MasterVideoWidget::TransitionMode::Zoom: return QStringLiteral("Zoom");
+        case MasterVideoWidget::TransitionMode::LumaFade: return QStringLiteral("Luma");
+        case MasterVideoWidget::TransitionMode::SlidePush: return QStringLiteral("Slide");
+        case MasterVideoWidget::TransitionMode::RgbGlitch: return QStringLiteral("Glitch");
+        default: return QStringLiteral("Mix");
+    }
+}
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+class CameraFrameSurface : public QAbstractVideoSurface {
+  public:
+    explicit CameraFrameSurface(std::function<void(const QImage&)> onFrame, QObject* parent = nullptr)
+            : QAbstractVideoSurface(parent),
+              m_onFrame(std::move(onFrame)) {
+    }
+
+    QList<QVideoFrame::PixelFormat> supportedPixelFormats(
+            QAbstractVideoBuffer::HandleType type = QAbstractVideoBuffer::NoHandle) const override {
+        if (type == QAbstractVideoBuffer::NoHandle) {
+            return {
+                    QVideoFrame::Format_RGB32,
+                    QVideoFrame::Format_ARGB32,
+                    QVideoFrame::Format_ARGB32_Premultiplied,
+                    QVideoFrame::Format_RGB24,
+                    QVideoFrame::Format_BGRA32,
+                    QVideoFrame::Format_BGR32,
+                    QVideoFrame::Format_YUV420P,
+                    QVideoFrame::Format_NV12};
+        }
+        return {};
+    }
+
+    bool present(const QVideoFrame& frame) override {
+        if (!frame.isValid()) {
+            return false;
+        }
+        QVideoFrame copy(frame);
+        if (!copy.map(QAbstractVideoBuffer::ReadOnly)) {
+            return false;
+        }
+        QImage::Format imgFmt = QVideoFrame::imageFormatFromPixelFormat(copy.pixelFormat());
+        QImage img;
+        if (imgFmt != QImage::Format_Invalid) {
+            img = QImage(copy.bits(), copy.width(), copy.height(), copy.bytesPerLine(), imgFmt).copy();
+        }
+        copy.unmap();
+        if (!img.isNull() && m_onFrame) {
+            m_onFrame(img);
+        }
+        return true;
+    }
+
+  private:
+    std::function<void(const QImage&)> m_onFrame;
+};
+#endif
+
+} // namespace
 
 // ============================================================================
 // ProjectorWindow Implementation
 // ============================================================================
-ProjectorWindow::ProjectorWindow(MasterVideoWidget* pMaster, QWidget* parent)
-        : QWidget(parent),
-          m_pMaster(pMaster) {
-    setWindowTitle(QStringLiteral("PhoenixVJ — Master Projector Output"));
-    setAttribute(Qt::WA_OpaquePaintEvent);
-    setStyleSheet(QStringLiteral("background-color: black;"));
-    resize(1280, 720);
-}
 
-void ProjectorWindow::paintEvent(QPaintEvent* event) {
-    Q_UNUSED(event);
-    QPainter painter(this);
-    painter.fillRect(rect(), Qt::black);
-    if (m_pMaster) {
-        m_pMaster->renderComposite(painter, rect(), true);
-    }
-}
-
-void ProjectorWindow::mouseDoubleClickEvent(QMouseEvent* event) {
-    Q_UNUSED(event);
-    if (!m_isCustomFullScreen) {
-        m_savedGeometry = geometry();
-        m_isCustomFullScreen = true;
-        setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
-        QScreen* scr = QApplication::screenAt(mapToGlobal(rect().center()));
-        if (!scr) {
-            scr = QApplication::primaryScreen();
-        }
-        if (scr) {
-            setGeometry(scr->geometry());
-        }
-        showFullScreen();
-    } else {
-        m_isCustomFullScreen = false;
-        setWindowFlags(Qt::Window);
-        if (m_savedGeometry.isValid()) {
-            setGeometry(m_savedGeometry);
-        } else {
-            resize(1280, 720);
-        }
-        show();
-        raise();
-        activateWindow();
-    }
-}
-
-void ProjectorWindow::closeEvent(QCloseEvent* event) {
-    emit windowClosed();
-    QWidget::closeEvent(event);
-}
-
-// ============================================================================
-// MasterVideoWidget Constructor & Destructor
-// ============================================================================
 MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         : QWidget(parent) {
     setAttribute(Qt::WA_OpaquePaintEvent);
