@@ -47,7 +47,7 @@
 #include <QtMultimediaWidgets/QVideoWidget>
 #endif
 
-##include "video/videodecoder.h"
+#include "video/videodecoder.h"
 
 namespace {
 
