@@ -44,10 +44,10 @@
 #include <QtMultimedia/QCameraInfo>
 #include <QtMultimedia/QVideoFrame>
 #include <QtMultimedia/QVideoSurfaceFormat>
-#include <QtMultimediaWidgets/QVideoWidget>
 #endif
 
 #include "video/videodecoder.h"
+#include "video/videowidget.h"
 
 namespace {
 
@@ -137,7 +137,6 @@ class CameraFrameSurface : public QAbstractVideoSurface {
 // ============================================================================
 // ProjectorWindow Implementation
 // ============================================================================
-
 
 QString transitionModeLabel(MasterVideoWidget::TransitionMode mode) {
     switch (static_cast<int>(mode)) {
