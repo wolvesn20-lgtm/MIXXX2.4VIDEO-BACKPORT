@@ -1625,4 +1625,163 @@ void MasterVideoWidget::drawOtaSocialOverlays(QPainter& painter, const QRect& ta
     QFontMetrics fmTitle(titleFont);
     QFontMetrics fmSub(subFont);
 
+    int padX = qMax(12, qRound(18 * scaleRatio));
+    int padY = qMax(8, qRound(10 * scaleRatio));
+    int accentW = qMax(6, qRound(8 * scaleRatio));
+    int textW = qMax(fmTitle.horizontalAdvance(handleText),
+            fmSub.horizontalAdvance(prof.subtitle.toUpper()));
+    int boxW = accentW + padX * 2 + textW;
+    int boxH = padY * 2 + fmTitle.height() + fmSub.height() + qRound(2 * scaleRatio);
+
+    int bx = targetRect.left() + qRound(targetRect.width() * m_otaOverlay.socialNormPos.x());
+    int by = targetRect.top() + qRound(targetRect.height() * m_otaOverlay.socialNormPos.y());
+
+    double opacity = 1.0;
+    QColor accentColor = m_otaOverlay.latchedColor.isValid() ? m_otaOverlay.latchedColor : prof.brandColor;
+
+    if (m_otaOverlay.latchedAnim == OverlayAnim::SlideLeft) {
+        bx -= qRound((1.0 - ease) * (boxW + 40));
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::SlideUp) {
+        by += qRound((1.0 - ease) * 45);
+        opacity = ease;
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::Fade) {
+        opacity = ease;
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::RgbPulse) {
+        int hue = static_cast<int>((QDateTime::currentMSecsSinceEpoch() / 8) % 360);
+        accentColor = QColor::fromHsv(hue, 240, 255);
+    }
+
+    QRect badgeRect(bx, by, boxW, boxH);
+    m_lastOtaSocialRect = badgeRect;
+
+    painter.save();
+    painter.setOpacity(opacity);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    QPainterPath bgPath;
+    bgPath.addRoundedRect(badgeRect, 8 * scaleRatio, 8 * scaleRatio);
+    painter.fillPath(bgPath, QColor(14, 14, 20, 225));
+    painter.setPen(QPen(accentColor, qMax(1.5, 2.0 * scaleRatio)));
+    painter.drawPath(bgPath);
+
+    QRect stripeRect(badgeRect.left(), badgeRect.top(), accentW, badgeRect.height());
+    painter.fillRect(stripeRect, accentColor);
+
+    int textX = badgeRect.left() + accentW + padX;
+    int titleY = badgeRect.top() + padY + fmTitle.ascent();
+    painter.setFont(titleFont);
+    painter.setPen(Qt::white);
+    painter.drawText(textX, titleY, handleText);
+
+    int subY = titleY + fmTitle.descent() + qRound(2 * scaleRatio) + fmSub.ascent();
+    painter.setFont(subFont);
+    painter.setPen(accentColor);
+    painter.drawText(textX, subY, prof.subtitle.toUpper());
+
+    painter.restore();
+}
+
+void MasterVideoWidget::openOverlayManagerDialog() {
+    if (m_otaOverlay.profiles.isEmpty()) {
+        initDefaultSocialProfiles();
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("OTA Social & Watermark Manager"));
+    dlg.setMinimumWidth(420);
+
+    QVBoxLayout* mainLayout = new QVBoxLayout(&dlg);
+    QFormLayout* form = new QFormLayout();
+
+    QComboBox* platformCombo = new QComboBox(&dlg);
+    for (const auto& p : m_otaOverlay.profiles) {
+        platformCombo->addItem(p.displayName);
+    }
+    platformCombo->setCurrentIndex(qBound(0, m_otaOverlay.activeSocialIndex, m_otaOverlay.profiles.size() - 1));
+
+    QLineEdit* handleEdit = new QLineEdit(m_otaOverlay.profiles[platformCombo->currentIndex()].handle, &dlg);
+    QLineEdit* subEdit = new QLineEdit(m_otaOverlay.profiles[platformCombo->currentIndex()].subtitle, &dlg);
+
+    connect(platformCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dlg, [&](int idx) {
+        if (idx >= 0 && idx < m_otaOverlay.profiles.size()) {
+            handleEdit->setText(m_otaOverlay.profiles[idx].handle);
+            subEdit->setText(m_otaOverlay.profiles[idx].subtitle);
+        }
+    });
+
+    QCheckBox* showSocialCheck = new QCheckBox(QStringLiteral("Show Social Lower-Third"), &dlg);
+    showSocialCheck->setChecked(m_otaOverlay.socialVisible);
+
+    QCheckBox* promoLoopCheck = new QCheckBox(QStringLiteral("Auto-Cycle Promo Loop (every 15s)"), &dlg);
+    promoLoopCheck->setChecked(m_otaOverlay.promoLoopActive);
+
+    QCheckBox* randomColorCheck = new QCheckBox(QStringLiteral("Random Vibrant Accent Color"), &dlg);
+    randomColorCheck->setChecked(m_otaOverlay.randomColorMode);
+
+    QCheckBox* showLogoCheck = new QCheckBox(QStringLiteral("Show Corner Logo / Watermark"), &dlg);
+    showLogoCheck->setChecked(m_otaOverlay.logoVisible);
+
+    QPushButton* pickLogoBtn = new QPushButton(QStringLiteral("Choose Logo Image..."), &dlg);
+    connect(pickLogoBtn, &QPushButton::clicked, &dlg, [&]() {
+        QString file = QFileDialog::getOpenFileName(&dlg, QStringLiteral("Select Watermark Image"),
+                QString(), QStringLiteral("Images (*.png *.jpg *.jpeg *.webp)"));
+        if (!file.isEmpty()) {
+            QImage img(file);
+            if (!img.isNull()) {
+                m_otaOverlay.logoPath = file;
+                m_otaOverlay.logoImage = img;
+                showLogoCheck->setChecked(true);
+            }
+        }
+    });
+
+    form->addRow(QStringLiteral("Platform:"), platformCombo);
+    form->addRow(QStringLiteral("Handle / URL:"), handleEdit);
+    form->addRow(QStringLiteral("Tagline:"), subEdit);
+    form->addRow(QString(), showSocialCheck);
+    form->addRow(QString(), promoLoopCheck);
+    form->addRow(QString(), randomColorCheck);
+    form->addRow(QString(), showLogoCheck);
+    form->addRow(QStringLiteral("Watermark:"), pickLogoBtn);
+    mainLayout->addLayout(form);
+
+    QHBoxLayout* btnRow = new QHBoxLayout();
+    QPushButton* saveBtn = new QPushButton(QStringLiteral("Apply & Save"), &dlg);
+    QPushButton* cancelBtn = new QPushButton(QStringLiteral("Cancel"), &dlg);
+    btnRow->addStretch();
+    btnRow->addWidget(saveBtn);
+    btnRow->addWidget(cancelBtn);
+    mainLayout->addLayout(btnRow);
+
+    connect(cancelBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+    connect(saveBtn, &QPushButton::clicked, &dlg, [&]() {
+        int idx = platformCombo->currentIndex();
+        if (idx >= 0 && idx < m_otaOverlay.profiles.size()) {
+            m_otaOverlay.profiles[idx].handle = handleEdit->text().trimmed();
+            m_otaOverlay.profiles[idx].subtitle = subEdit->text().trimmed();
+            m_otaOverlay.activeSocialIndex = idx;
+        }
+        m_otaOverlay.socialVisible = showSocialCheck->isChecked();
+        m_otaOverlay.promoLoopActive = promoLoopCheck->isChecked();
+        m_otaOverlay.randomColorMode = randomColorCheck->isChecked();
+        m_otaOverlay.logoVisible = showLogoCheck->isChecked();
+
+        if (m_otaOverlay.promoLoopActive && m_pPromoLoopTimer) {
+            m_pPromoLoopTimer->start(15000);
+        } else if (m_pPromoLoopTimer) {
+            m_pPromoLoopTimer->stop();
+        }
+
+        if (m_otaOverlay.socialVisible) {
+            triggerSocialOverlay(m_otaOverlay.activeSocialIndex);
+        } else {
+            syncToolbarStates();
+            update();
+        }
+        saveOverlaySettings();
+        dlg.accept();
+    });
+
+    dlg.exec();
+}
 
