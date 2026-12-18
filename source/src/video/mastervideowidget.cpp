@@ -134,9 +134,48 @@ class CameraFrameSurface : public QAbstractVideoSurface {
 
 } // namespace
 
+
 // ============================================================================
 // ProjectorWindow Implementation
 // ============================================================================
+
+ProjectorWindow::ProjectorWindow(MasterVideoWidget* pMaster, QWidget* parent)
+        : QWidget(parent, Qt::Window),
+          m_pMaster(pMaster) {
+    setWindowTitle(QStringLiteral("PhoenixVJ — Master Projector Output"));
+    setAttribute(Qt::WA_OpaquePaintEvent);
+    resize(1280, 720);
+}
+
+void ProjectorWindow::paintEvent(QPaintEvent* event) {
+    Q_UNUSED(event);
+    QPainter painter(this);
+    if (m_pMaster) {
+        m_pMaster->renderComposite(painter, rect(), true);
+    } else {
+        painter.fillRect(rect(), Qt::black);
+    }
+}
+
+void ProjectorWindow::mouseDoubleClickEvent(QMouseEvent* event) {
+    Q_UNUSED(event);
+    if (!m_isCustomFullScreen) {
+        m_savedGeometry = geometry();
+        showFullScreen();
+        m_isCustomFullScreen = true;
+    } else {
+        showNormal();
+        if (m_savedGeometry.isValid()) {
+            setGeometry(m_savedGeometry);
+        }
+        m_isCustomFullScreen = false;
+    }
+}
+
+void ProjectorWindow::closeEvent(QCloseEvent* event) {
+    emit windowClosed();
+    QWidget::closeEvent(event);
+}
 
 MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         : QWidget(parent) {
