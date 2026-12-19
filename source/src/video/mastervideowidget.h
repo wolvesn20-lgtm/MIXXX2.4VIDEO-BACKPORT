@@ -144,6 +144,7 @@ class MasterVideoWidget : public QWidget {
     void resizeEvent(QResizeEvent* event) override;
 
   private:
+      private:
     void buildQuickToolbar();
     void setupUniqueButtonContextMenus();
     void syncToolbarStates();
@@ -154,6 +155,9 @@ class MasterVideoWidget : public QWidget {
     void renderLowerThirdLayer(QPainter& painter, const QRect& targetRect);
     void renderRgbSplashLayer(QPainter& painter, const QRect& targetRect);
     void renderRecBadge(QPainter& painter, const QRect& targetRect);
+
+    mutable QMutex m_cameraMutex;
+
 
     // --- OTA Social, Overlay & Pre-Rec Helpers ---
     void initDefaultSocialProfiles();
