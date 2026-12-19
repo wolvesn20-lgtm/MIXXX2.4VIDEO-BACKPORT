@@ -1686,44 +1686,82 @@ void MasterVideoWidget::openOverlayManagerDialog() {
         initDefaultSocialProfiles();
     }
 
-    QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("OTA Social & Watermark Manager"));
-    dlg.setMinimumWidth(420);
+    QDialog* dlg = new QDialog(this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(QStringLiteral("OTA Social & Watermark Manager"));
+    dlg->setMinimumWidth(460);
 
-    QVBoxLayout* mainLayout = new QVBoxLayout(&dlg);
+    QVBoxLayout* mainLayout = new QVBoxLayout(dlg);
     QFormLayout* form = new QFormLayout();
 
-    QComboBox* platformCombo = new QComboBox(&dlg);
+    QComboBox* platformCombo = new QComboBox(dlg);
     for (const auto& p : m_otaOverlay.profiles) {
         platformCombo->addItem(p.displayName);
     }
     platformCombo->setCurrentIndex(qBound(0, m_otaOverlay.activeSocialIndex, m_otaOverlay.profiles.size() - 1));
 
-    QLineEdit* handleEdit = new QLineEdit(m_otaOverlay.profiles[platformCombo->currentIndex()].handle, &dlg);
-    QLineEdit* subEdit = new QLineEdit(m_otaOverlay.profiles[platformCombo->currentIndex()].subtitle, &dlg);
+    QLineEdit* handleEdit = new QLineEdit(m_otaOverlay.profiles[platformCombo->currentIndex()].handle, dlg);
+    QLineEdit* subEdit = new QLineEdit(m_otaOverlay.profiles[platformCombo->currentIndex()].subtitle, dlg);
 
-    connect(platformCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dlg, [&](int idx) {
+    QFontComboBox* fontCombo = new QFontComboBox(dlg);
+    fontCombo->setCurrentFont(QFont(m_otaOverlay.fontFamily));
+
+    QSpinBox* fontSizeSpin = new QSpinBox(dlg);
+    fontSizeSpin->setRange(12, 96);
+    fontSizeSpin->setValue(m_otaOverlay.fontSize);
+
+    QDoubleSpinBox* socialScaleSpin = new QDoubleSpinBox(dlg);
+    socialScaleSpin->setRange(0.4, 3.0);
+    socialScaleSpin->setSingleStep(0.1);
+    socialScaleSpin->setValue(m_otaOverlay.socialScale);
+
+    QDoubleSpinBox* socialXSpin = new QDoubleSpinBox(dlg);
+    socialXSpin->setRange(0.0, 0.92);
+    socialXSpin->setSingleStep(0.02);
+    socialXSpin->setValue(m_otaOverlay.socialNormPos.x());
+
+    QDoubleSpinBox* socialYSpin = new QDoubleSpinBox(dlg);
+    socialYSpin->setRange(0.0, 0.92);
+    socialYSpin->setSingleStep(0.02);
+    socialYSpin->setValue(m_otaOverlay.socialNormPos.y());
+
+    QCheckBox* showSocialCheck = new QCheckBox(QStringLiteral("Show Social Lower-Third"), dlg);
+    showSocialCheck->setChecked(m_otaOverlay.socialVisible);
+
+    QCheckBox* promoLoopCheck = new QCheckBox(QStringLiteral("Auto-Cycle Promo Loop (every 15s)"), dlg);
+    promoLoopCheck->setChecked(m_otaOverlay.promoLoopActive);
+
+    QCheckBox* randomColorCheck = new QCheckBox(QStringLiteral("Random Vibrant Accent Color"), dlg);
+    randomColorCheck->setChecked(m_otaOverlay.randomColorMode);
+
+    QCheckBox* showLogoCheck = new QCheckBox(QStringLiteral("Show Corner Logo / Watermark"), dlg);
+    showLogoCheck->setChecked(m_otaOverlay.logoVisible);
+
+    QDoubleSpinBox* logoScaleSpin = new QDoubleSpinBox(dlg);
+    logoScaleSpin->setRange(0.3, 3.5);
+    logoScaleSpin->setSingleStep(0.1);
+    logoScaleSpin->setValue(m_otaOverlay.logoScale);
+
+    QDoubleSpinBox* logoXSpin = new QDoubleSpinBox(dlg);
+    logoXSpin->setRange(0.0, 0.92);
+    logoXSpin->setSingleStep(0.02);
+    logoXSpin->setValue(m_otaOverlay.logoNormPos.x());
+
+    QDoubleSpinBox* logoYSpin = new QDoubleSpinBox(dlg);
+    logoYSpin->setRange(0.0, 0.92);
+    logoYSpin->setSingleStep(0.02);
+    logoYSpin->setValue(m_otaOverlay.logoNormPos.y());
+
+    connect(platformCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), dlg, [=](int idx) {
         if (idx >= 0 && idx < m_otaOverlay.profiles.size()) {
             handleEdit->setText(m_otaOverlay.profiles[idx].handle);
             subEdit->setText(m_otaOverlay.profiles[idx].subtitle);
         }
     });
 
-    QCheckBox* showSocialCheck = new QCheckBox(QStringLiteral("Show Social Lower-Third"), &dlg);
-    showSocialCheck->setChecked(m_otaOverlay.socialVisible);
-
-    QCheckBox* promoLoopCheck = new QCheckBox(QStringLiteral("Auto-Cycle Promo Loop (every 15s)"), &dlg);
-    promoLoopCheck->setChecked(m_otaOverlay.promoLoopActive);
-
-    QCheckBox* randomColorCheck = new QCheckBox(QStringLiteral("Random Vibrant Accent Color"), &dlg);
-    randomColorCheck->setChecked(m_otaOverlay.randomColorMode);
-
-    QCheckBox* showLogoCheck = new QCheckBox(QStringLiteral("Show Corner Logo / Watermark"), &dlg);
-    showLogoCheck->setChecked(m_otaOverlay.logoVisible);
-
-    QPushButton* pickLogoBtn = new QPushButton(QStringLiteral("Choose Logo Image..."), &dlg);
-    connect(pickLogoBtn, &QPushButton::clicked, &dlg, [&]() {
-        QString file = QFileDialog::getOpenFileName(&dlg, QStringLiteral("Select Watermark Image"),
+    QPushButton* pickLogoBtn = new QPushButton(QStringLiteral("Choose Logo Image..."), dlg);
+    connect(pickLogoBtn, &QPushButton::clicked, dlg, [=]() {
+        QString file = QFileDialog::getOpenFileName(dlg, QStringLiteral("Select Watermark Image"),
                 QString(), QStringLiteral("Images (*.png *.jpg *.jpeg *.webp)"));
         if (!file.isEmpty()) {
             QImage img(file);
@@ -1731,6 +1769,7 @@ void MasterVideoWidget::openOverlayManagerDialog() {
                 m_otaOverlay.logoPath = file;
                 m_otaOverlay.logoImage = img;
                 showLogoCheck->setChecked(true);
+                update();
             }
         }
     });
@@ -1738,33 +1777,49 @@ void MasterVideoWidget::openOverlayManagerDialog() {
     form->addRow(QStringLiteral("Platform:"), platformCombo);
     form->addRow(QStringLiteral("Handle / URL:"), handleEdit);
     form->addRow(QStringLiteral("Tagline:"), subEdit);
+    form->addRow(QStringLiteral("Font Family:"), fontCombo);
+    form->addRow(QStringLiteral("Font Size (px):"), fontSizeSpin);
+    form->addRow(QStringLiteral("Social Scale:"), socialScaleSpin);
+    form->addRow(QStringLiteral("Social Pos X (0-0.92):"), socialXSpin);
+    form->addRow(QStringLiteral("Social Pos Y (0-0.92):"), socialYSpin);
     form->addRow(QString(), showSocialCheck);
     form->addRow(QString(), promoLoopCheck);
     form->addRow(QString(), randomColorCheck);
     form->addRow(QString(), showLogoCheck);
     form->addRow(QStringLiteral("Watermark:"), pickLogoBtn);
+    form->addRow(QStringLiteral("Logo Scale:"), logoScaleSpin);
+    form->addRow(QStringLiteral("Logo Pos X (0-0.92):"), logoXSpin);
+    form->addRow(QStringLiteral("Logo Pos Y (0-0.92):"), logoYSpin);
     mainLayout->addLayout(form);
 
     QHBoxLayout* btnRow = new QHBoxLayout();
-    QPushButton* saveBtn = new QPushButton(QStringLiteral("Apply & Save"), &dlg);
-    QPushButton* cancelBtn = new QPushButton(QStringLiteral("Cancel"), &dlg);
+    QPushButton* saveBtn = new QPushButton(QStringLiteral("Apply & Save"), dlg);
+    QPushButton* cancelBtn = new QPushButton(QStringLiteral("Close"), dlg);
     btnRow->addStretch();
     btnRow->addWidget(saveBtn);
     btnRow->addWidget(cancelBtn);
     mainLayout->addLayout(btnRow);
 
-    connect(cancelBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
-    connect(saveBtn, &QPushButton::clicked, &dlg, [&]() {
+    connect(cancelBtn, &QPushButton::clicked, dlg, &QDialog::close);
+    connect(saveBtn, &QPushButton::clicked, dlg, [=]() {
         int idx = platformCombo->currentIndex();
         if (idx >= 0 && idx < m_otaOverlay.profiles.size()) {
             m_otaOverlay.profiles[idx].handle = handleEdit->text().trimmed();
             m_otaOverlay.profiles[idx].subtitle = subEdit->text().trimmed();
             m_otaOverlay.activeSocialIndex = idx;
         }
+        m_otaOverlay.fontFamily = fontCombo->currentFont().family();
+        m_otaOverlay.fontSize = fontSizeSpin->value();
+        m_otaOverlay.socialScale = static_cast<float>(socialScaleSpin->value());
+        m_otaOverlay.socialNormPos = QPointF(socialXSpin->value(), socialYSpin->value());
+
         m_otaOverlay.socialVisible = showSocialCheck->isChecked();
         m_otaOverlay.promoLoopActive = promoLoopCheck->isChecked();
         m_otaOverlay.randomColorMode = randomColorCheck->isChecked();
+
         m_otaOverlay.logoVisible = showLogoCheck->isChecked();
+        m_otaOverlay.logoScale = static_cast<float>(logoScaleSpin->value());
+        m_otaOverlay.logoNormPos = QPointF(logoXSpin->value(), logoYSpin->value());
 
         if (m_otaOverlay.promoLoopActive && m_pPromoLoopTimer) {
             m_pPromoLoopTimer->start(15000);
@@ -1779,9 +1834,10 @@ void MasterVideoWidget::openOverlayManagerDialog() {
             update();
         }
         saveOverlaySettings();
-        dlg.accept();
     });
 
-    dlg.exec();
+    dlg->show();
+    dlg->raise();
+    dlg->activateWindow();
 }
 
