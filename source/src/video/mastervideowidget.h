@@ -9,6 +9,8 @@
 #include <QImage>
 #include <QList>
 #include <QMouseEvent>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPaintEvent>
