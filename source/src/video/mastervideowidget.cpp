@@ -1666,4 +1666,105 @@ void MasterVideoWidget::drawOtaSocialOverlays(QPainter& painter, const QRect& ta
     }
 
     // 1. Corner Logo / Watermark
-    
+        if (m_otaOverlay.logoVisible && !m_otaOverlay.logoImage.isNull()) {
+        int baseW = qRound(targetRect.width() * 0.14 * m_otaOverlay.logoScale);
+        QSize scaledSize = m_otaOverlay.logoImage.size().scaled(
+                qMax(24, baseW), qMax(24, baseW), Qt::KeepAspectRatio);
+        int lx = targetRect.left() + qRound(targetRect.width() * m_otaOverlay.logoNormPos.x());
+        int ly = targetRect.top() + qRound(targetRect.height() * m_otaOverlay.logoNormPos.y());
+        QRect logoRect(lx, ly, scaledSize.width(), scaledSize.height());
+        m_lastOtaLogoRect = logoRect;
+
+        painter.save();
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        painter.drawImage(logoRect, m_otaOverlay.logoImage);
+        painter.restore();
+    } else {
+        m_lastOtaLogoRect = QRect();
+    }
+
+    // 2. OTA Social Lower-Third Badge
+    if (!m_otaOverlay.socialVisible || m_otaOverlay.profiles.isEmpty()) {
+        m_lastOtaSocialRect = QRect();
+        return;
+    }
+
+    int idx = qBound(0, m_otaOverlay.activeSocialIndex, m_otaOverlay.profiles.size() - 1);
+    const SocialProfile& prof = m_otaOverlay.profiles[idx];
+
+    qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - m_otaOverlay.triggerMs;
+    double animT = qBound(0.0, elapsed / 450.0, 1.0);
+    double ease = 1.0 - std::pow(1.0 - animT, 3.0);
+
+    double scaleRatio = (targetRect.height() / 720.0) * m_otaOverlay.socialScale;
+    int titlePx = qMax(12, qRound(m_otaOverlay.fontSize * scaleRatio));
+    int subPx = qMax(9, qRound((m_otaOverlay.fontSize * 0.52) * scaleRatio));
+
+    QFont titleFont(m_otaOverlay.fontFamily);
+    titleFont.setPixelSize(titlePx);
+    titleFont.setBold(true);
+
+    QFont subFont(QStringLiteral("Arial"));
+    subFont.setPixelSize(subPx);
+    subFont.setBold(true);
+
+    QString handleText = formatSocialHandle(prof.platformId, prof.handle);
+    QFontMetrics fmTitle(titleFont);
+    QFontMetrics fmSub(subFont);
+
+    int padX = qMax(12, qRound(18 * scaleRatio));
+    int padY = qMax(8, qRound(10 * scaleRatio));
+    int accentW = qMax(6, qRound(8 * scaleRatio));
+    int textW = qMax(fmTitle.horizontalAdvance(handleText),
+            fmSub.horizontalAdvance(prof.subtitle.toUpper()));
+    int boxW = accentW + padX * 2 + textW;
+    int boxH = padY * 2 + fmTitle.height() + fmSub.height() + qRound(2 * scaleRatio);
+
+    int bx = targetRect.left() + qRound(targetRect.width() * m_otaOverlay.socialNormPos.x());
+    int by = targetRect.top() + qRound(targetRect.height() * m_otaOverlay.socialNormPos.y());
+
+    double opacity = 1.0;
+    QColor accentColor = m_otaOverlay.latchedColor.isValid() ? m_otaOverlay.latchedColor : prof.brandColor;
+
+    if (m_otaOverlay.latchedAnim == OverlayAnim::SlideLeft) {
+        bx -= qRound((1.0 - ease) * (boxW + 40));
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::SlideUp) {
+        by += qRound((1.0 - ease) * 45);
+        opacity = ease;
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::Fade) {
+        opacity = ease;
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::RgbPulse) {
+        int hue = static_cast<int>((QDateTime::currentMSecsSinceEpoch() / 8) % 360);
+        accentColor = QColor::fromHsv(hue, 240, 255);
+    }
+
+    QRect badgeRect(bx, by, boxW, boxH);
+    m_lastOtaSocialRect = badgeRect;
+
+    painter.save();
+    painter.setOpacity(opacity);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    QPainterPath bgPath;
+    bgPath.addRoundedRect(badgeRect, 8 * scaleRatio, 8 * scaleRatio);
+    painter.fillPath(bgPath, QColor(14, 14, 20, 225));
+    painter.setPen(QPen(accentColor, qMax(1.5, 2.0 * scaleRatio)));
+    painter.drawPath(bgPath);
+
+    QRect stripeRect(badgeRect.left(), badgeRect.top(), accentW, badgeRect.height());
+    painter.fillRect(stripeRect, accentColor);
+
+    int textX = badgeRect.left() + accentW + padX;
+    int titleY = badgeRect.top() + padY + fmTitle.ascent();
+    painter.setFont(titleFont);
+    painter.setPen(Qt::white);
+    painter.drawText(textX, titleY, handleText);
+
+    int subY = titleY + fmTitle.descent() + qRound(2 * scaleRatio) + fmSub.ascent();
+    painter.setFont(subFont);
+    painter.setPen(accentColor);
+    painter.drawText(textX, subY, prof.subtitle.toUpper());
+
+    painter.restore();
+}
+
