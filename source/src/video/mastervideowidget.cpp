@@ -852,24 +852,36 @@ void MasterVideoWidget::syncToolbarStates() {
 }
 
 void MasterVideoWidget::updateToolbarGeometry() {
-    const int barWidth = 96;
+    const QRect canvas = compute16x9Canvas(rect());
     const int margin = 4;
+
+    // Exact width of the blank black pillar-box regions on the left and right of the 16:9 video
+    const int leftSpace = canvas.left() - (margin * 2);
+    const int rightSpace = (width() - canvas.right() - 1) - (margin * 2);
+    const bool hasPillarBoxSpace = (leftSpace >= 52 && rightSpace >= 52);
+
+    // Fit cleanly inside the blank pillar-box panels (or fall back to 72px hover overlay if 16:9 fills widget)
+    const int leftBarW = hasPillarBoxSpace ? qBound(52, leftSpace, 120) : 72;
+    const int rightBarW = hasPillarBoxSpace ? qBound(52, rightSpace, 120) : 72;
     const int barHeight = qMax(130, height() - (margin * 2));
-    const bool visible = m_toolbarPinned || underMouse();
+
+    // Always visible when sitting inside the blank pillar-box margins; hover/pinned otherwise
+    const bool visible = hasPillarBoxSpace || m_toolbarPinned || underMouse();
 
     if (m_pLeftToolbar) {
-        m_pLeftToolbar->setGeometry(margin, margin, barWidth, barHeight);
+        m_pLeftToolbar->setGeometry(margin, margin, leftBarW, barHeight);
         m_pLeftToolbar->setVisible(visible);
     }
     if (m_pRightToolbar) {
         m_pRightToolbar->setGeometry(
-                qMax(margin, width() - barWidth - margin),
+                qMax(margin, width() - rightBarW - margin),
                 margin,
-                barWidth,
+                rightBarW,
                 barHeight);
         m_pRightToolbar->setVisible(visible);
     }
 }
+
 
 void MasterVideoWidget::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
