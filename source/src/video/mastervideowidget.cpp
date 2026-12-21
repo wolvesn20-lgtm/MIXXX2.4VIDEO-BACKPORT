@@ -39,6 +39,8 @@
 #include <QVBoxLayout>
 #include <QtGlobal>
 #include <cmath>
+#include <QDialogButtonBox>
+#include <QGroupBox>
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #include <QtMultimedia/QAbstractVideoSurface>
@@ -908,6 +910,228 @@ void MasterVideoWidget::leaveEvent(QEvent* event) {
             m_pRightToolbar->hide();
         }
     }
+}
+void MasterVideoWidget::openOverlayManagerDialog() {
+    if (m_otaOverlay.profiles.isEmpty()) {
+        initDefaultSocialProfiles();
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("OTA Social & Watermark Manager"));
+    dlg.setMinimumWidth(460);
+
+    auto* mainLayout = new QVBoxLayout(&dlg);
+
+    // --- 1. Social Lower-Third Controls ---
+    auto* socialGroup = new QGroupBox(tr("Social Lower-Third"), &dlg);
+    auto* socialForm = new QFormLayout(socialGroup);
+
+    auto* visibleCheck = new QCheckBox(tr("Show Social Lower-Third"), socialGroup);
+    visibleCheck->setChecked(m_otaOverlay.socialVisible);
+    socialForm->addRow(visibleCheck);
+
+    auto* promoLoopCheck = new QCheckBox(tr("Auto-Cycle All Profiles (Promo Loop)"), socialGroup);
+    promoLoopCheck->setChecked(m_otaOverlay.promoLoopActive);
+    socialForm->addRow(promoLoopCheck);
+
+    auto* profileCombo = new QComboBox(socialGroup);
+    for (const auto& prof : m_otaOverlay.profiles) {
+        profileCombo->addItem(prof.displayName);
+    }
+    const int initialIdx = qBound(0, m_otaOverlay.activeSocialIndex, m_otaOverlay.profiles.size() - 1);
+    profileCombo->setCurrentIndex(initialIdx);
+    socialForm->addRow(tr("Platform:"), profileCombo);
+
+    auto* handleEdit = new QLineEdit(socialGroup);
+    auto* subtitleEdit = new QLineEdit(socialGroup);
+    auto* colorBtn = new QPushButton(tr("Pick Brand Color"), socialGroup);
+    QColor currentBrandColor = m_otaOverlay.profiles[initialIdx].brandColor;
+
+    auto updateColorButtonStyle = [&](const QColor& c) {
+        colorBtn->setStyleSheet(
+                QStringLiteral("background-color: %1; color: %2; font-weight: bold; padding: 4px 8px;")
+                        .arg(c.name(), c.lightness() > 128 ? QStringLiteral("#000000") : QStringLiteral("#ffffff")));
+    };
+
+    auto loadProfileFields = [&](int idx) {
+        if (idx < 0 || idx >= m_otaOverlay.profiles.size()) {
+            return;
+        }
+        handleEdit->setText(m_otaOverlay.profiles[idx].handle);
+        subtitleEdit->setText(m_otaOverlay.profiles[idx].subtitle);
+        currentBrandColor = m_otaOverlay.profiles[idx].brandColor;
+        updateColorButtonStyle(currentBrandColor);
+    };
+
+    int trackedIdx = initialIdx;
+    auto saveCurrentProfileFields = [&]() {
+        if (trackedIdx >= 0 && trackedIdx < m_otaOverlay.profiles.size()) {
+            m_otaOverlay.profiles[trackedIdx].handle = handleEdit->text().trimmed();
+            m_otaOverlay.profiles[trackedIdx].subtitle = subtitleEdit->text().trimmed();
+            m_otaOverlay.profiles[trackedIdx].brandColor = currentBrandColor;
+        }
+    };
+
+    loadProfileFields(initialIdx);
+
+    connect(profileCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dlg, [&](int newIdx) {
+        saveCurrentProfileFields();
+        trackedIdx = newIdx;
+        loadProfileFields(newIdx);
+    });
+
+    connect(colorBtn, &QPushButton::clicked, &dlg, [&]() {
+        const QColor chosen = QColorDialog::getColor(currentBrandColor, &dlg, tr("Select Platform Color"));
+        if (chosen.isValid()) {
+            currentBrandColor = chosen;
+            updateColorButtonStyle(currentBrandColor);
+        }
+    });
+
+    socialForm->addRow(tr("Handle / URL:"), handleEdit);
+    socialForm->addRow(tr("Subtitle:"), subtitleEdit);
+    socialForm->addRow(tr("Accent Color:"), colorBtn);
+
+    // --- 2. Animation & Typography ---
+    auto* animCombo = new QComboBox(socialGroup);
+    animCombo->addItem(tr("Slide Left"), static_cast<int>(OverlayAnim::SlideLeft));
+    animCombo->addItem(tr("Slide Up"), static_cast<int>(OverlayAnim::SlideUp));
+    animCombo->addItem(tr("Fade"), static_cast<int>(OverlayAnim::Fade));
+    animCombo->addItem(tr("RGB Pulse"), static_cast<int>(OverlayAnim::RgbPulse));
+    animCombo->addItem(tr("Random Each Trigger"), static_cast<int>(OverlayAnim::RandomEachTrigger));
+    const int animIdx = animCombo->findData(static_cast<int>(m_otaOverlay.animMode));
+    if (animIdx >= 0) {
+        animCombo->setCurrentIndex(animIdx);
+    }
+    socialForm->addRow(tr("Animation:"), animCombo);
+
+    auto* randomColorCheck = new QCheckBox(tr("Randomize Vibrant Color on Trigger"), socialGroup);
+    randomColorCheck->setChecked(m_otaOverlay.randomColorMode);
+    socialForm->addRow(randomColorCheck);
+
+    auto* fontCombo = new QFontComboBox(socialGroup);
+    fontCombo->setCurrentFont(QFont(m_otaOverlay.fontFamily));
+    socialForm->addRow(tr("Font Family:"), fontCombo);
+
+    auto* fontSizeSpin = new QSpinBox(socialGroup);
+    fontSizeSpin->setRange(12, 96);
+    fontSizeSpin->setValue(m_otaOverlay.fontSize);
+    socialForm->addRow(tr("Font Size:"), fontSizeSpin);
+
+    auto* socialScaleSpin = new QDoubleSpinBox(socialGroup);
+    socialScaleSpin->setRange(0.4, 3.0);
+    socialScaleSpin->setSingleStep(0.1);
+    socialScaleSpin->setValue(static_cast<double>(m_otaOverlay.socialScale));
+    socialForm->addRow(tr("Social Scale:"), socialScaleSpin);
+
+    auto* triggerNowBtn = new QPushButton(tr("Trigger Animation Now"), socialGroup);
+    socialForm->addRow(triggerNowBtn);
+
+    mainLayout->addWidget(socialGroup);
+
+    // --- 3. Corner Logo / Watermark Controls ---
+    auto* logoGroup = new QGroupBox(tr("Corner Logo / Watermark"), &dlg);
+    auto* logoForm = new QFormLayout(logoGroup);
+
+    auto* logoVisibleCheck = new QCheckBox(tr("Show Watermark Logo"), logoGroup);
+    logoVisibleCheck->setChecked(m_otaOverlay.logoVisible);
+    logoForm->addRow(logoVisibleCheck);
+
+    auto* logoPathLayout = new QHBoxLayout();
+    auto* logoPathEdit = new QLineEdit(m_otaOverlay.logoPath, logoGroup);
+    logoPathEdit->setReadOnly(true);
+    auto* browseLogoBtn = new QPushButton(tr("Browse..."), logoGroup);
+    auto* clearLogoBtn = new QPushButton(tr("Clear"), logoGroup);
+    logoPathLayout->addWidget(logoPathEdit);
+    logoPathLayout->addWidget(browseLogoBtn);
+    logoPathLayout->addWidget(clearLogoBtn);
+    logoForm->addRow(tr("Image File:"), logoPathLayout);
+
+    auto* logoScaleSpin = new QDoubleSpinBox(logoGroup);
+    logoScaleSpin->setRange(0.2, 4.0);
+    logoScaleSpin->setSingleStep(0.1);
+    logoScaleSpin->setValue(static_cast<double>(m_otaOverlay.logoScale));
+    logoForm->addRow(tr("Logo Scale:"), logoScaleSpin);
+
+    connect(browseLogoBtn, &QPushButton::clicked, &dlg, [&]() {
+        const QString file = QFileDialog::getOpenFileName(
+                &dlg,
+                tr("Select Watermark Image"),
+                m_otaOverlay.logoPath,
+                tr("Images (*.png *.jpg *.jpeg *.webp *.svg)"));
+        if (!file.isEmpty()) {
+            QImage loaded(file);
+            if (!loaded.isNull()) {
+                logoPathEdit->setText(file);
+                m_otaOverlay.logoPath = file;
+                m_otaOverlay.logoImage = loaded;
+                logoVisibleCheck->setChecked(true);
+            }
+        }
+    });
+
+    connect(clearLogoBtn, &QPushButton::clicked, &dlg, [&]() {
+        logoPathEdit->clear();
+        m_otaOverlay.logoPath.clear();
+        m_otaOverlay.logoImage = QImage();
+        logoVisibleCheck->setChecked(false);
+    });
+
+    mainLayout->addWidget(logoGroup);
+
+    // --- Helper to Apply UI State to m_otaOverlay ---
+    auto applySettings = [&](bool forceTrigger) {
+        saveCurrentProfileFields();
+
+        m_otaOverlay.activeSocialIndex = profileCombo->currentIndex();
+        m_otaOverlay.socialVisible = visibleCheck->isChecked();
+        m_otaOverlay.promoLoopActive = promoLoopCheck->isChecked();
+        m_otaOverlay.animMode = static_cast<OverlayAnim>(animCombo->currentData().toInt());
+        m_otaOverlay.randomColorMode = randomColorCheck->isChecked();
+        m_otaOverlay.fontFamily = fontCombo->currentFont().family();
+        m_otaOverlay.fontSize = fontSizeSpin->value();
+        m_otaOverlay.socialScale = static_cast<float>(socialScaleSpin->value());
+
+        m_otaOverlay.logoVisible = logoVisibleCheck->isChecked() && !m_otaOverlay.logoImage.isNull();
+        m_otaOverlay.logoScale = static_cast<float>(logoScaleSpin->value());
+
+        if (m_pPromoLoopTimer) {
+            if (m_otaOverlay.promoLoopActive) {
+                if (!m_pPromoLoopTimer->isActive()) {
+                    m_pPromoLoopTimer->start();
+                }
+            } else {
+                m_pPromoLoopTimer->stop();
+            }
+        }
+
+        if (forceTrigger || m_otaOverlay.socialVisible) {
+            triggerSocialOverlay(m_otaOverlay.activeSocialIndex);
+        }
+
+        saveOverlaySettings();
+        syncToolbarStates();
+        update();
+        if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
+            m_pProjectorWindow->update();
+        }
+    };
+
+    connect(triggerNowBtn, &QPushButton::clicked, &dlg, [&]() {
+        visibleCheck->setChecked(true);
+        applySettings(true);
+    });
+
+    // --- Dialog Buttons ---
+    auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(buttonBox, &QDialogButtonBox::accepted, &dlg, [&]() {
+        applySettings(false);
+        dlg.accept();
+    });
+    connect(buttonBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    mainLayout->addWidget(buttonBox);
+
+    dlg.exec();
 }
 
 void MasterVideoWidget::editLowerThirdText() {
