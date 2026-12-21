@@ -778,3 +778,266 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
             if (frame.loadFromData(jpegData, "JPEG")) {
                 QMutexLocker locker(&m_cameraMutex);
                 
+                m_latestCameraFrame = frame;
+                gotFrame = true;
+            }
+        }
+        if (gotFrame) {
+            update();
+        }
+    });
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply && reply->error() != QNetworkReply::NoError &&
+                reply->error() != QNetworkReply::OperationCanceledError) {
+            qWarning() << "[PhoenixVJ] Wi-Fi Camera stream error:" << reply->errorString();
+        }
+        if (reply == m_pWifiCamReply) {
+            m_pWifiCamReply = nullptr;
+        }
+        if (reply) {
+            reply->deleteLater();
+        }
+    });
+}
+
+// ============================================================================
+// Toolbar Sync, Layout & Window Events
+// ============================================================================
+
+void MasterVideoWidget::syncToolbarStates() {
+    if (!m_pLeftToolbar && !m_pRightToolbar) {
+        return;
+    }
+
+    if (m_pBtnTransitionDropdown) {
+        m_pBtnTransitionDropdown->setText(
+                QStringLiteral("Trans: %1 ▾").arg(transitionModeLabel(m_transition)));
+    }
+
+    if (m_pBtnCamDropdown) {
+        QSignalBlocker blocker(m_pBtnCamDropdown);
+        m_pBtnCamDropdown->setChecked(m_cameraSource > 0);
+        if (m_cameraSource == 0) m_pBtnCamDropdown->setText(QStringLiteral("CAM: OFF ▾"));
+        else if (m_cameraSource == 1) m_pBtnCamDropdown->setText(QStringLiteral("CAM 1 ▾"));
+        else if (m_cameraSource == 2) m_pBtnCamDropdown->setText(QStringLiteral("CAM 2 ▾"));
+        else m_pBtnCamDropdown->setText(QStringLiteral("WIFI CAM ▾"));
+    }
+
+    if (m_pBtnLowerThird) {
+        QSignalBlocker blocker(m_pBtnLowerThird);
+        m_pBtnLowerThird->setChecked(m_lowerThirdEnabled);
+    }
+    if (m_pBtnOtaSocial) {
+        QSignalBlocker blocker(m_pBtnOtaSocial);
+        m_pBtnOtaSocial->setChecked(m_otaOverlay.socialVisible);
+    }
+    if (m_pBtnOverlay) {
+        QSignalBlocker blocker(m_pBtnOverlay);
+        m_pBtnOverlay->setChecked(m_overlayEnabled);
+    }
+    if (m_pBtnRgbSplash) {
+        QSignalBlocker blocker(m_pBtnRgbSplash);
+        m_pBtnRgbSplash->setChecked(m_rgbSplashEnabled);
+    }
+    if (m_pBtnProjector) {
+        QSignalBlocker blocker(m_pBtnProjector);
+        m_pBtnProjector->setChecked(m_pProjectorWindow && m_pProjectorWindow->isVisible());
+    }
+    if (m_pBtnRec) {
+        QSignalBlocker blocker(m_pBtnRec);
+        m_pBtnRec->setChecked(m_isRecording);
+        m_pBtnRec->setText(m_isRecording ? QStringLiteral("STOP") : QStringLiteral("REC"));
+    }
+}
+
+void MasterVideoWidget::updateToolbarGeometry() {
+    const int barWidth = 96;
+    const int margin = 4;
+    const int barHeight = qMax(130, height() - (margin * 2));
+    const bool visible = m_toolbarPinned || underMouse();
+
+    if (m_pLeftToolbar) {
+        m_pLeftToolbar->setGeometry(margin, margin, barWidth, barHeight);
+        m_pLeftToolbar->setVisible(visible);
+    }
+    if (m_pRightToolbar) {
+        m_pRightToolbar->setGeometry(
+                qMax(margin, width() - barWidth - margin),
+                margin,
+                barWidth,
+                barHeight);
+        m_pRightToolbar->setVisible(visible);
+    }
+}
+
+void MasterVideoWidget::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    updateToolbarGeometry();
+}
+
+void MasterVideoWidget::enterEvent(QEvent* event) {
+    QWidget::enterEvent(event);
+    if (m_pLeftToolbar) {
+        m_pLeftToolbar->show();
+    }
+    if (m_pRightToolbar) {
+        m_pRightToolbar->show();
+    }
+}
+
+void MasterVideoWidget::leaveEvent(QEvent* event) {
+    QWidget::leaveEvent(event);
+    if (!m_toolbarPinned) {
+        if (m_pLeftToolbar) {
+            m_pLeftToolbar->hide();
+        }
+        if (m_pRightToolbar) {
+            m_pRightToolbar->hide();
+        }
+    }
+}
+
+void MasterVideoWidget::editLowerThirdText() {
+    bool ok1 = false;
+    QString title = QInputDialog::getText(
+            this,
+            QStringLiteral("Lower Third Headline"),
+            QStringLiteral("Headline text:"),
+            QLineEdit::Normal,
+            m_lowerThirdTitle,
+            &ok1);
+    if (ok1 && !title.trimmed().isEmpty()) {
+        m_lowerThirdTitle = title.trimmed();
+    }
+
+    bool ok2 = false;
+    QString sub = QInputDialog::getText(
+            this,
+            QStringLiteral("Lower Third Subtitle"),
+            QStringLiteral("Subtitle / DJ Handle:"),
+            QLineEdit::Normal,
+            m_lowerThirdSubtitle,
+            &ok2);
+    if (ok2) {
+        m_lowerThirdSubtitle = sub.trimmed();
+    }
+    m_lowerThirdEnabled = true;
+    if (m_pLowerThirdControl) m_pLowerThirdControl->set(1.0);
+    saveOverlaySettings();
+    update();
+}
+
+void MasterVideoWidget::editSplashText() {
+    bool ok = false;
+    QString txt = QInputDialog::getMultiLineText(
+            this,
+            QStringLiteral("RGB Billboard Splash Text"),
+            QStringLiteral("Enter full-screen billboard message:"),
+            m_rgbSplashText,
+            &ok);
+    if (ok && !txt.trimmed().isEmpty()) {
+        m_rgbSplashText = txt.trimmed();
+        m_rgbSplashEnabled = true;
+        if (m_pRgbSplashControl) m_pRgbSplashControl->set(1.0);
+        update();
+    }
+}
+
+void MasterVideoWidget::triggerAutoTransition() {
+    if (!m_pCrossfader) {
+        return;
+    }
+    if (m_randomTransition) {
+        int randMode = QRandomGenerator::global()->bounded(8);
+        setTransitionMode(static_cast<TransitionMode>(randMode));
+    }
+    double current = m_pCrossfader->get();
+    m_autoFadeStart = current;
+    m_autoFadeTarget = (current <= 0.0) ? 1.0 : -1.0;
+    m_autoFadeProgress = 0.0;
+    m_autoFadeActive = true;
+
+    if (m_autoPlayEnabled) {
+        if (m_autoFadeTarget > 0.0 && m_pPlay2 && m_pPlay2->get() < 0.5) {
+            m_pPlay2->set(1.0);
+        } else if (m_autoFadeTarget < 0.0 && m_pPlay1 && m_pPlay1->get() < 0.5) {
+            m_pPlay1->set(1.0);
+        }
+    }
+}
+
+void MasterVideoWidget::setTransitionMode(TransitionMode mode) {
+    m_transition = mode;
+    if (m_pTransitionControl) {
+        m_pTransitionControl->setAndConfirm(static_cast<double>(mode));
+    }
+    syncToolbarStates();
+    update();
+}
+
+void MasterVideoWidget::toggleProjectorWindow() {
+    if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
+        m_pProjectorWindow->close();
+        syncToolbarStates();
+        return;
+    }
+
+    if (!m_pProjectorWindow) {
+        m_pProjectorWindow = new ProjectorWindow(this);
+        connect(m_pProjectorWindow, &ProjectorWindow::windowClosed, this, [this]() {
+            m_pProjectorWindow->deleteLater();
+            m_pProjectorWindow = nullptr;
+            syncToolbarStates();
+        });
+    }
+
+    m_pProjectorWindow->show();
+    m_pProjectorWindow->raise();
+    m_pProjectorWindow->activateWindow();
+    syncToolbarStates();
+}
+
+void MasterVideoWidget::mouseDoubleClickEvent(QMouseEvent* event) {
+    Q_UNUSED(event);
+    toggleProjectorWindow();
+}
+
+void MasterVideoWidget::contextMenuEvent(QContextMenuEvent* event) {
+    QMenu menu(this);
+
+    QAction* editSocialAct = menu.addAction(QStringLiteral("OTA Social & Watermark Manager..."));
+    connect(editSocialAct, &QAction::triggered, this, &MasterVideoWidget::openOverlayManagerDialog);
+
+    QAction* editSplashAct = menu.addAction(QStringLiteral("Edit RGB Billboard Splash Text..."));
+    connect(editSplashAct, &QAction::triggered, this, &MasterVideoWidget::editSplashText);
+
+    QAction* editL3Act = menu.addAction(QStringLiteral("Edit Lower Third Text..."));
+    connect(editL3Act, &QAction::triggered, this, &MasterVideoWidget::editLowerThirdText);
+
+    QAction* cycleOverlayAct = menu.addAction(QStringLiteral("Cycle Overlay Style (Neon / Scanlines / Text)"));
+    connect(cycleOverlayAct, &QAction::triggered, this, [this]() {
+        m_overlayStyle = (m_overlayStyle + 1) % 3;
+        m_overlayEnabled = true;
+        if (m_pOverlayControl) m_pOverlayControl->set(1.0);
+        update();
+    });
+
+    menu.addSeparator();
+
+    QAction* popOutAct = menu.addAction(
+            (m_pProjectorWindow && m_pProjectorWindow->isVisible())
+                    ? QStringLiteral("Close Phoenix Projector Window")
+                    : QStringLiteral("Pop Out Phoenix Projector Window"));
+    connect(popOutAct, &QAction::triggered, this, &MasterVideoWidget::toggleProjectorWindow);
+
+    QAction* pinToolbarAct = menu.addAction(QStringLiteral("Pin Quick Access Bar"));
+    pinToolbarAct->setCheckable(true);
+    pinToolbarAct->setChecked(m_toolbarPinned);
+    connect(pinToolbarAct, &QAction::triggered, this, [this](bool checked) {
+        m_toolbarPinned = checked;
+        updateToolbarGeometry();
+    });
+
+    menu.exec(event->globalPos());
+}
