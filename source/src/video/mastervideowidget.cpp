@@ -44,8 +44,7 @@
 #include <QtGlobal>
 #include <cmath>
 #include <functional>
-#include <QTabWidget>
-#include <QWindow>
+
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #include <QtMultimedia/QAbstractVideoSurface>
