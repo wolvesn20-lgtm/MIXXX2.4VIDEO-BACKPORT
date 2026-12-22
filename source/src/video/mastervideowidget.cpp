@@ -449,63 +449,86 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         menu.exec(globalPos);
     });
 
-    bindRightClick(m_pBtnFadeNow, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu(this);
-        menu.setStyleSheet(menuStyle);
-        QAction* randAct = menu.addAction(QStringLiteral("Random Transition Each Fade / Crossfade"));
-        randAct->setCheckable(true);
-        randAct->setChecked(m_randomTransition);
-        connect(randAct, &QAction::triggered, this, [this](bool checked) {
-            m_randomTransition = checked;
-            if (m_pRandomTransitionControl) {
-                m_pRandomTransitionControl->set(checked ? 1.0 : 0.0);
-            }
-        });
-
-        QAction* beatAct = menu.addAction(QStringLiteral("Beat-Sync Auto Transition"));
-        beatAct->setCheckable(true);
-        beatAct->setChecked(m_beatSyncEnabled);
-        connect(beatAct, &QAction::triggered, this, [this](bool checked) {
-            m_beatSyncEnabled = checked;
-            if (m_pBeatSyncControl) {
-                m_pBeatSyncControl->set(checked ? 1.0 : 0.0);
+            QAction* dirAct = menu.addAction(QStringLiteral("Choose Output Folder..."));
+        connect(dirAct, &QAction::triggered, this, [this]() {
+            QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Select Recording Folder"), m_recSaveDir);
+            if (!dir.isEmpty()) {
+                m_recSaveDir = dir;
             }
         });
         menu.exec(globalPos);
     });
 
-    bindRightClick(m_pBtnRec, [this, menuStyle](const QPoint& globalPos) {
+    bindRightClick(m_pBtnCamDropdown, [this, menuStyle](const QPoint& globalPos) {
         QMenu menu(this);
         menu.setStyleSheet(menuStyle);
-        QAction* toggleRec = menu.addAction(m_isRecording
-                        ? QStringLiteral("Stop Video Recording")
-                        : QStringLiteral("Start Video Recording"));
-        connect(toggleRec, &QAction::triggered, this, [this]() {
-            m_isRecording = !m_isRecording;
-            if (m_isRecording) {
-                m_recStartMs = QDateTime::currentMSecsSinceEpoch();
+        QAction* offAct = menu.addAction(QStringLiteral("Camera Off"));
+        connect(offAct, &QAction::triggered, this, [this]() {
+            stopCameraDevice();
+            syncToolbarStates();
+        });
+        QAction* usb1Act = menu.addAction(QStringLiteral("USB / Built-in Camera 1"));
+        connect(usb1Act, &QAction::triggered, this, [this]() {
+            startUsbCamera(0);
+            syncToolbarStates();
+        });
+        QAction* wifiAct = menu.addAction(QStringLiteral("Wi-Fi IP Camera Stream..."));
+        connect(wifiAct, &QAction::triggered, this, [this]() {
+            bool ok = false;
+            QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera URL"),
+                    QStringLiteral("MJPEG Stream URL:"), QLineEdit::Normal, m_wifiCamUrl, &ok);
+            if (ok && !url.trimmed().isEmpty()) {
+                startWifiCamera(url.trimmed());
+                syncToolbarStates();
             }
+        });
+        QAction* pipAct = menu.addAction(QStringLiteral("Picture-in-Picture (PiP) Mode"));
+        pipAct->setCheckable(true);
+        pipAct->setChecked(m_cameraPipMode);
+        connect(pipAct, &QAction::triggered, this, [this](bool checked) {
+            m_cameraPipMode = checked;
+            update();
+        });
+        menu.exec(globalPos);
+    });
+
+    bindRightClick(m_pBtnLowerThird, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        QAction* editAct = menu.addAction(QStringLiteral("Edit Lower-Third Text & Style..."));
+        connect(editAct, &QAction::triggered, this, &MasterVideoWidget::openOverlayManagerDialog);
+        menu.exec(globalPos);
+    });
+
+    bindRightClick(m_pBtnRgbSplash, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        QAction* editAct = menu.addAction(QStringLiteral("Edit RGB Splash Text..."));
+        connect(editAct, &QAction::triggered, this, &MasterVideoWidget::openOverlayManagerDialog);
+        menu.exec(globalPos);
+    });
+
+    bindRightClick(m_pBtnOtaSocial, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        for (int i = 0; i < m_otaOverlay.profiles.size(); ++i) {
+            QAction* act = menu.addAction(QStringLiteral("Trigger: ") + m_otaOverlay.profiles[i].displayName);
+            connect(act, &QAction::triggered, this, [this, i]() {
+                triggerSocialOverlay(i);
+            });
+        }
+        menu.addSeparator();
+        QAction* hideAct = menu.addAction(QStringLiteral("Hide Active Banner"));
+        connect(hideAct, &QAction::triggered, this, [this]() {
+            m_otaOverlay.socialVisible = false;
             syncToolbarStates();
             update();
         });
-        menu.addSeparator();
-        QAction* res720 = menu.addAction(QStringLiteral("Resolution: 1280x720 (HD)"));
-        res720->setCheckable(true);
-        res720->setChecked(m_recWidth == 1280);
-        connect(res720, &QAction::triggered, this, [this]() {
-            m_recWidth = 1280;
-            m_recHeight = 720;
-        });
-        QAction* res1080 = menu.addAction(QStringLiteral("Resolution: 1920x1080 (Full HD)"));
-        res1080->setCheckable(true);
-        res1080->setChecked(m_recWidth == 1920);
-        connect(res1080, &QAction::triggered, this, [this]() {
-            m_recWidth = 1920;
-            m_recHeight = 1080;
-        });
-        menu.addSeparator();
-        QAction* dirAct = menu.addAction(QStringLiteral("Choose Output Folder..."));
-        connect(dirAct, &QAction::triggered, this, [this]() {
+        QAction* mgrAct = menu.addAction(QStringLiteral("Open Unified Overlay Manager..."));
+        connect(mgrAct, &QAction::triggered, this, &MasterVideoWidget::openOverlayManagerDialog);
+        menu.exec(globalPos);
+    });
+}
 
 void MasterVideoWidget::updateToolbarGeometry() {
     const QRect canvas = compute16x9Canvas(rect());
