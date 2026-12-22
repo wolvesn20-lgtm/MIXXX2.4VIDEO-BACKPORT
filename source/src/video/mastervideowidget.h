@@ -42,7 +42,9 @@ enum class OverlayAnim {
     SlideUp = 1,
     Fade = 2,
     RgbPulse = 3,
-    RandomEachTrigger = 4
+    RandomEachTrigger = 4,
+    BeatSync1 = 5,
+    BeatSync4 = 6
 };
 
 struct SocialProfile {
@@ -58,6 +60,7 @@ struct OverlayState {
     bool socialVisible{false};
     bool promoLoopActive{false};
     int activeSocialIndex{0};
+    int cycleIntervalSec{8};
     QList<SocialProfile> profiles;
 
     QString fontFamily{QStringLiteral("Arial Black")};
@@ -144,7 +147,6 @@ class MasterVideoWidget : public QWidget {
     void resizeEvent(QResizeEvent* event) override;
 
   private:
-      private:
     void buildQuickToolbar();
     void setupUniqueButtonContextMenus();
     void syncToolbarStates();
@@ -157,7 +159,6 @@ class MasterVideoWidget : public QWidget {
     void renderRecBadge(QPainter& painter, const QRect& targetRect);
 
     mutable QMutex m_cameraMutex;
-
 
     // --- OTA Social, Overlay & Pre-Rec Helpers ---
     void initDefaultSocialProfiles();
@@ -198,6 +199,8 @@ class MasterVideoWidget : public QWidget {
     bool m_randomSweepTransition{false};
     bool m_beatSyncEnabled{false};
     double m_lastCrossfaderVal{0.0};
+    double m_prevXfaderNorm{0.5};
+    bool m_xfaderAtEdge{true};
     bool m_wasBeatActive{false};
     int m_beatCounter{0};
     int m_beatsPerTransition{16};
@@ -218,6 +221,7 @@ class MasterVideoWidget : public QWidget {
 
     // --- REC State (FFmpeg Pipe & Pre-Rec Setup) ---
     bool m_isRecording{false};
+    qint64 m_recStartMs{0};
     QProcess* m_pFfmpegProcess{nullptr};
     QString m_recordingOutputPath;
     QString m_recSaveDir;
@@ -247,6 +251,8 @@ class MasterVideoWidget : public QWidget {
     // --- OTA Social & Logo State ---
     OverlayState m_otaOverlay;
     QTimer* m_pPromoLoopTimer{nullptr};
+    int m_otaBeatCounter{0};
+    bool m_otaWasBeatActive{false};
     QRect m_lastOtaSocialRect;
     QRect m_lastOtaLogoRect;
 
@@ -270,7 +276,7 @@ class MasterVideoWidget : public QWidget {
     DragTarget m_dragTarget{DragTarget::None};
     QPointF m_dragOffset;
 
-    bool m_toolbarPinned{true};
+    bool m_toolbarPinned{false};
     bool m_autoFadeActive{false};
     int m_fadeDurationMs{1000};
     double m_autoFadeProgress{0.0};
