@@ -44,6 +44,8 @@
 #include <QtGlobal>
 #include <cmath>
 #include <functional>
+#include <QTabWidget>
+#include <QWindow>
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #include <QtMultimedia/QAbstractVideoSurface>
@@ -259,7 +261,7 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         m_pBeatSyncControl->setAndConfirm(m_beatSyncEnabled ? 1.0 : 0.0);
         syncToolbarStates();
     });
-    m_pCameraSourceControl->connectValueChangeRequest(this, [this](double v) {
+        m_pCameraSourceControl->connectValueChangeRequest(this, [this](double v) {
         int src = static_cast<int>(v);
         m_pCameraSourceControl->setAndConfirm(static_cast<double>(src));
         if (src == m_cameraSource) {
@@ -270,6 +272,241 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
         } else if (src == 1 || src == 2) {
             startUsbCamera(src - 1);
         } else if (src == 3) {
+            startWifiCamera(m_wifiCamUrl);
+        }
+        syncToolbarStates();
+    });
+    m_pLowerThirdControl->connectValueChangeRequest(this, [this](double v) {
+        m_lowerThirdEnabled = (v > 0.5);
+        m_pLowerThirdControl->setAndConfirm(m_lowerThirdEnabled ? 1.0 : 0.0);
+        syncToolbarStates();
+        update();
+    });
+    m_pOverlayControl->connectValueChangeRequest(this, [this](double v) {
+        m_overlayEnabled = (v > 0.5);
+        m_pOverlayControl->setAndConfirm(m_overlayEnabled ? 1.0 : 0.0);
+        syncToolbarStates();
+        update();
+    });
+    m_pRgbSplashControl->connectValueChangeRequest(this, [this](double v) {
+        m_rgbSplashEnabled = (v > 0.5);
+        m_pRgbSplashControl->setAndConfirm(m_rgbSplashEnabled ? 1.0 : 0.0);
+        syncToolbarStates();
+        update();
+    });
+
+    m_pNetManager = new QNetworkAccessManager(this);
+
+    m_pPromoLoopTimer = new QTimer(this);
+    m_pPromoLoopTimer->setInterval(qMax(2, m_otaOverlay.cycleIntervalSec) * 1000);
+    connect(m_pPromoLoopTimer, &QTimer::timeout, this, &MasterVideoWidget::onPromoLoopTimeout);
+
+    loadOverlaySettings();
+    m_pPromoLoopTimer->setInterval(qMax(2, m_otaOverlay.cycleIntervalSec) * 1000);
+    buildQuickToolbar();
+    setupUniqueButtonContextMenus();
+
+    QTimer* renderTimer = new QTimer(this);
+    connect(renderTimer, &QTimer::timeout, this, [this]() {
+        if (m_autoFadeActive) {
+            m_autoFadeProgress += 16.0 / qMax(100, m_fadeDurationMs);
+            if (m_autoFadeProgress >= 1.0) {
+                m_autoFadeProgress = 1.0;
+                m_autoFadeActive = false;
+            }
+            double val = m_autoFadeStart + (m_autoFadeTarget - m_autoFadeStart) * m_autoFadeProgress;
+            if (m_pCrossfader) {
+                m_pCrossfader->set(val);
+            }
+        }
+
+        if (m_pCrossfader) {
+            double xfNorm = qBound(0.0, (m_pCrossfader->get() + 1.0) * 0.5, 1.0);
+            bool atEdge = (xfNorm <= 0.02 || xfNorm >= 0.98);
+            if (atEdge && !m_xfaderAtEdge && m_randomTransition) {
+                int randMode = QRandomGenerator::global()->bounded(8);
+                setTransitionMode(static_cast<TransitionMode>(randMode));
+            }
+            m_xfaderAtEdge = atEdge;
+            m_prevXfaderNorm = xfNorm;
+        }
+
+        bool b1 = m_pBeatActive1 && m_pBeatActive1->get() > 0.5;
+        bool b2 = m_pBeatActive2 && m_pBeatActive2->get() > 0.5;
+        bool anyBeat = b1 || b2;
+        if (anyBeat && !m_otaWasBeatActive) {
+            if (m_beatSyncEnabled) {
+                m_beatCounter++;
+                if (m_beatCounter >= m_beatsPerTransition) {
+                    m_beatCounter = 0;
+                    triggerAutoTransition();
+                }
+            }
+            if (m_otaOverlay.socialVisible &&
+                (m_otaOverlay.animMode == OverlayAnim::BeatSync1 ||
+                 m_otaOverlay.animMode == OverlayAnim::BeatSync4)) {
+                m_otaBeatCounter++;
+                int targetBeats = (m_otaOverlay.animMode == OverlayAnim::BeatSync4) ? 4 : 1;
+                if (m_otaBeatCounter >= targetBeats) {
+                    m_otaBeatCounter = 0;
+                    if (m_otaOverlay.promoLoopActive) {
+                        onPromoLoopTimeout();
+                    } else {
+                        triggerSocialOverlay(m_otaOverlay.activeSocialIndex);
+                    }
+                }
+            }
+        }
+        m_otaWasBeatActive = anyBeat;
+
+        if (m_rgbSplashEnabled || (m_overlayEnabled && m_overlayStyle == 0) ||
+            (m_lowerThirdEnabled && m_lowerThirdStyle == 3) ||
+            m_otaOverlay.latchedAnim == OverlayAnim::RgbPulse) {
+            m_rgbPhase = (m_rgbPhase + 4) % 360;
+        }
+
+        if (m_isRecording && m_pBtnRec) {
+            qint64 secs = (QDateTime::currentMSecsSinceEpoch() - m_recStartMs) / 1000;
+            m_pBtnRec->setText(QStringLiteral("REC %1:%2")
+                    .arg(secs / 60, 2, 10, QLatin1Char('0'))
+                    .arg(secs % 60, 2, 10, QLatin1Char('0')));
+        }
+
+        update();
+        if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
+            m_pProjectorWindow->update();
+        }
+    });
+    renderTimer->start(16);
+}
+
+MasterVideoWidget::~MasterVideoWidget() {
+    stopCameraDevice();
+    if (m_pFfmpegProcess) {
+        if (m_pFfmpegProcess->state() == QProcess::Running) {
+            m_pFfmpegProcess->closeWriteChannel();
+            m_pFfmpegProcess->waitForFinished(1500);
+            m_pFfmpegProcess->kill();
+        }
+        delete m_pFfmpegProcess;
+        m_pFfmpegProcess = nullptr;
+    }
+    if (m_pProjectorWindow) {
+        m_pProjectorWindow->close();
+        delete m_pProjectorWindow;
+        m_pProjectorWindow = nullptr;
+    }
+    delete m_pTransitionControl;
+    delete m_pUpfaderPreviewControl;
+    delete m_pCueTransitionControl;
+    delete m_pAutoPlayControl;
+    delete m_pRandomTransitionControl;
+    delete m_pRandomSweepControl;
+    delete m_pBeatSyncControl;
+    delete m_pCameraSourceControl;
+    delete m_pLowerThirdControl;
+    delete m_pOverlayControl;
+    delete m_pRgbSplashControl;
+}
+
+// ============================================================================
+// Context Menus & Quick Toolbars
+// ============================================================================
+
+void MasterVideoWidget::setupUniqueButtonContextMenus() {
+    auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
+        if (!btn) {
+            return;
+        }
+        btn->setContextMenuPolicy(Qt::CustomContextMenu);
+        QObject::disconnect(btn, &QWidget::customContextMenuRequested, nullptr, nullptr);
+        QObject::connect(btn, &QWidget::customContextMenuRequested, btn, [btn, handler](const QPoint& pos) {
+            handler(btn->mapToGlobal(pos));
+        });
+    };
+
+    const QString menuStyle = QStringLiteral(
+            "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
+            "QMenu::item { padding: 5px 14px; }"
+            "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }");
+
+    bindRightClick(m_pBtnTransitionDropdown, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        const QStringList modes = {
+                QStringLiteral("Mix"), QStringLiteral("Wipe Horizontal"), QStringLiteral("Wipe Vertical"),
+                QStringLiteral("Cut"), QStringLiteral("Zoom"), QStringLiteral("Luma Fade"),
+                QStringLiteral("Slide Push"), QStringLiteral("RGB Glitch")};
+        for (int i = 0; i < modes.size(); ++i) {
+            QAction* act = menu.addAction(modes[i]);
+            act->setCheckable(true);
+            act->setChecked(int(m_transition) == i);
+            connect(act, &QAction::triggered, this, [this, i]() {
+                setTransitionMode(TransitionMode(i));
+                syncToolbarStates();
+            });
+        }
+        menu.exec(globalPos);
+    });
+
+    bindRightClick(m_pBtnFadeNow, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        QAction* randAct = menu.addAction(QStringLiteral("Random Transition Each Fade / Crossfade"));
+        randAct->setCheckable(true);
+        randAct->setChecked(m_randomTransition);
+        connect(randAct, &QAction::triggered, this, [this](bool checked) {
+            m_randomTransition = checked;
+            if (m_pRandomTransitionControl) {
+                m_pRandomTransitionControl->set(checked ? 1.0 : 0.0);
+            }
+        });
+
+        QAction* beatAct = menu.addAction(QStringLiteral("Beat-Sync Auto Transition"));
+        beatAct->setCheckable(true);
+        beatAct->setChecked(m_beatSyncEnabled);
+        connect(beatAct, &QAction::triggered, this, [this](bool checked) {
+            m_beatSyncEnabled = checked;
+            if (m_pBeatSyncControl) {
+                m_pBeatSyncControl->set(checked ? 1.0 : 0.0);
+            }
+        });
+        menu.exec(globalPos);
+    });
+
+    bindRightClick(m_pBtnRec, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        QAction* toggleRec = menu.addAction(m_isRecording
+                        ? QStringLiteral("Stop Video Recording")
+                        : QStringLiteral("Start Video Recording"));
+        connect(toggleRec, &QAction::triggered, this, [this]() {
+            m_isRecording = !m_isRecording;
+            if (m_isRecording) {
+                m_recStartMs = QDateTime::currentMSecsSinceEpoch();
+            }
+            syncToolbarStates();
+            update();
+        });
+        menu.addSeparator();
+        QAction* res720 = menu.addAction(QStringLiteral("Resolution: 1280x720 (HD)"));
+        res720->setCheckable(true);
+        res720->setChecked(m_recWidth == 1280);
+        connect(res720, &QAction::triggered, this, [this]() {
+            m_recWidth = 1280;
+            m_recHeight = 720;
+        });
+        QAction* res1080 = menu.addAction(QStringLiteral("Resolution: 1920x1080 (Full HD)"));
+        res1080->setCheckable(true);
+        res1080->setChecked(m_recWidth == 1920);
+        connect(res1080, &QAction::triggered, this, [this]() {
+            m_recWidth = 1920;
+            m_recHeight = 1080;
+        });
+        menu.addSeparator();
+        QAction* dirAct = menu.addAction(QStringLiteral("Choose Output Folder..."));
+        connect(dirAct, &QAction::triggered, this, [this]() {
+
 void MasterVideoWidget::updateToolbarGeometry() {
     const QRect canvas = compute16x9Canvas(rect());
     const int margin = 4;
