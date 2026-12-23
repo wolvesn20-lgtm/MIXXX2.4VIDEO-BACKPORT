@@ -512,6 +512,115 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         QMenu menu(this);
         menu.setStyleSheet(menuStyle);
         QAction* editAct = menu.addAction(QStringLiteral("Edit RGB Splash Text..."));
+void MasterVideoWidget::setupUniqueButtonContextMenus() {
+    auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
+        if (!btn) {
+            return;
+        }
+        btn->setContextMenuPolicy(Qt::CustomContextMenu);
+        QObject::disconnect(btn, &QWidget::customContextMenuRequested, nullptr, nullptr);
+        QObject::connect(btn, &QWidget::customContextMenuRequested, btn, [btn, handler](const QPoint& pos) {
+            handler(btn->mapToGlobal(pos));
+        });
+    };
+
+    const QString menuStyle = QStringLiteral(
+            "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
+            "QMenu::item { padding: 5px 14px; }"
+            "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }");
+
+    bindRightClick(m_pBtnTransitionDropdown, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        const QStringList modes = {
+                QStringLiteral("Mix"), QStringLiteral("Wipe Horizontal"), QStringLiteral("Wipe Vertical"),
+                QStringLiteral("Cut"), QStringLiteral("Zoom"), QStringLiteral("Luma Fade"),
+                QStringLiteral("Slide Push"), QStringLiteral("RGB Glitch")};
+        for (int i = 0; i < modes.size(); ++i) {
+            QAction* act = menu.addAction(modes[i]);
+            act->setCheckable(true);
+            act->setChecked(int(m_transition) == i);
+            connect(act, &QAction::triggered, this, [this, i]() {
+                setTransitionMode(TransitionMode(i));
+                syncToolbarStates();
+            });
+        }
+        menu.exec(globalPos);
+    });
+
+    bindRightClick(m_pBtnRec, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        QAction* res720 = menu.addAction(QStringLiteral("Resolution: 1280x720 (HD)"));
+        res720->setCheckable(true);
+        res720->setChecked(m_recWidth == 1280);
+        connect(res720, &QAction::triggered, this, [this]() {
+            m_recWidth = 1280;
+            m_recHeight = 720;
+        });
+        QAction* res1080 = menu.addAction(QStringLiteral("Resolution: 1920x1080 (Full HD)"));
+        res1080->setCheckable(true);
+        res1080->setChecked(m_recWidth == 1920);
+        connect(res1080, &QAction::triggered, this, [this]() {
+            m_recWidth = 1920;
+            m_recHeight = 1080;
+        });
+        menu.addSeparator();
+        QAction* dirAct = menu.addAction(QStringLiteral("Choose Output Folder..."));
+        connect(dirAct, &QAction::triggered, this, [this]() {
+            QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Select Recording Folder"), m_recSaveDir);
+            if (!dir.isEmpty()) {
+                m_recSaveDir = dir;
+            }
+        });
+        menu.exec(globalPos);
+    });
+
+    bindRightClick(m_pBtnCamDropdown, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        QAction* offAct = menu.addAction(QStringLiteral("Camera Off"));
+        connect(offAct, &QAction::triggered, this, [this]() {
+            stopCameraDevice();
+            syncToolbarStates();
+        });
+        QAction* usb1Act = menu.addAction(QStringLiteral("USB / Built-in Camera 1"));
+        connect(usb1Act, &QAction::triggered, this, [this]() {
+            startUsbCamera(0);
+            syncToolbarStates();
+        });
+        QAction* wifiAct = menu.addAction(QStringLiteral("Wi-Fi IP Camera Stream..."));
+        connect(wifiAct, &QAction::triggered, this, [this]() {
+            bool ok = false;
+            QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera URL"),
+                    QStringLiteral("MJPEG Stream URL:"), QLineEdit::Normal, m_wifiCamUrl, &ok);
+            if (ok && !url.trimmed().isEmpty()) {
+                startWifiCamera(url.trimmed());
+                syncToolbarStates();
+            }
+        });
+        QAction* pipAct = menu.addAction(QStringLiteral("Picture-in-Picture (PiP) Mode"));
+        pipAct->setCheckable(true);
+        pipAct->setChecked(m_cameraPipMode);
+        connect(pipAct, &QAction::triggered, this, [this](bool checked) {
+            m_cameraPipMode = checked;
+            update();
+        });
+        menu.exec(globalPos);
+    });
+
+    bindRightClick(m_pBtnLowerThird, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        QAction* editAct = menu.addAction(QStringLiteral("Edit Lower-Third Text & Style..."));
+        connect(editAct, &QAction::triggered, this, &MasterVideoWidget::openOverlayManagerDialog);
+        menu.exec(globalPos);
+    });
+
+    bindRightClick(m_pBtnRgbSplash, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        QAction* editAct = menu.addAction(QStringLiteral("Edit RGB Splash Text..."));
         connect(editAct, &QAction::triggered, this, &MasterVideoWidget::openOverlayManagerDialog);
         menu.exec(globalPos);
     });
