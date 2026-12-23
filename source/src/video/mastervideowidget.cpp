@@ -448,7 +448,15 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         menu.exec(globalPos);
     });
 
-            QAction* dirAct = menu.addAction(QStringLiteral("Choose Output Folder..."));
+                    QAction* res1080 = menu.addAction(QStringLiteral("Resolution: 1920x1080 (Full HD)"));
+        res1080->setCheckable(true);
+        res1080->setChecked(m_recWidth == 1920);
+        connect(res1080, &QAction::triggered, this, [this]() {
+            m_recWidth = 1920;
+            m_recHeight = 1080;
+        });
+        menu.addSeparator();
+        QAction* dirAct = menu.addAction(QStringLiteral("Choose Output Folder..."));
         connect(dirAct, &QAction::triggered, this, [this]() {
             QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Select Recording Folder"), m_recSaveDir);
             if (!dir.isEmpty()) {
@@ -457,6 +465,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         });
         menu.exec(globalPos);
     });
+
 
     bindRightClick(m_pBtnCamDropdown, [this, menuStyle](const QPoint& globalPos) {
         QMenu menu(this);
