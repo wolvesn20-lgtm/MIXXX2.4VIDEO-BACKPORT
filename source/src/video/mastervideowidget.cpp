@@ -507,20 +507,7 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
             update();
         });
         menu.exec(globalPos);
-    });
-
-    bindRightClick(m_pBtnLowerThird, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu(this);
-        menu.setStyleSheet(menuStyle);
-        QAction* editAct = menu.addAction(QStringLiteral("Edit Lower-Third Text & Style..."));
-        connect(editAct, &QAction::triggered, this, &MasterVideoWidget::openOverlayManagerDialog);
-        menu.exec(globalPos);
-    });
-
-    bindRightClick(m_pBtnRgbSplash, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu(this);
-        menu.setStyleSheet(menuStyle);
-        QAction* editAct = menu.addAction(QStringLiteral("Edit RGB Splash Text..."));
+  
 void MasterVideoWidget::setupUniqueButtonContextMenus() {
     auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
         if (!btn) {
