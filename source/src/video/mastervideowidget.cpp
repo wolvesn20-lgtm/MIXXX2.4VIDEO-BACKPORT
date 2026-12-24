@@ -448,7 +448,17 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         menu.exec(globalPos);
     });
 
-                    QAction* res1080 = menu.addAction(QStringLiteral("Resolution: 1920x1080 (Full HD)"));
+                        bindRightClick(m_pBtnRec, [this, menuStyle](const QPoint& globalPos) {
+        QMenu menu(this);
+        menu.setStyleSheet(menuStyle);
+        QAction* res720 = menu.addAction(QStringLiteral("Resolution: 1280x720 (HD)"));
+        res720->setCheckable(true);
+        res720->setChecked(m_recWidth == 1280);
+        connect(res720, &QAction::triggered, this, [this]() {
+            m_recWidth = 1280;
+            m_recHeight = 720;
+        });
+        QAction* res1080 = menu.addAction(QStringLiteral("Resolution: 1920x1080 (Full HD)"));
         res1080->setCheckable(true);
         res1080->setChecked(m_recWidth == 1920);
         connect(res1080, &QAction::triggered, this, [this]() {
@@ -465,7 +475,6 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         });
         menu.exec(globalPos);
     });
-
 
     bindRightClick(m_pBtnCamDropdown, [this, menuStyle](const QPoint& globalPos) {
         QMenu menu(this);
