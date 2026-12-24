@@ -48,10 +48,10 @@ enum class OverlayAnim {
 };
 
 struct SocialProfile {
-    QString platformId;   // "instagram", "tiktok", "youtube", "soundcloud", "twitch", "x"
-    QString displayName;  // "Instagram", "TikTok", etc.
-    QString handle;       // e.g., "@djphoenix"
-    QString subtitle;     // e.g., "FOLLOW FOR LIVE SETS"
+    QString platformId;
+    QString displayName;
+    QString handle;
+    QString subtitle;
     QColor brandColor;
 };
 
@@ -86,6 +86,9 @@ class ProjectorWindow : public QWidget {
     Q_OBJECT
   public:
     explicit ProjectorWindow(MasterVideoWidget* pMaster, QWidget* parent = nullptr);
+
+  public slots:
+    void toggleFullScreen();
 
   protected:
     void paintEvent(QPaintEvent* event) override;
