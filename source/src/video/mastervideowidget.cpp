@@ -412,102 +412,351 @@ MasterVideoWidget::~MasterVideoWidget() {
 // Context Menus & Quick Toolbars
 // ============================================================================
 
-void MasterVideoWidget::setupUniqueButtonContextMenus() {
-    auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
-        if (!btn) {
-            return;
-        }
-        btn->setContextMenuPolicy(Qt::CustomContextMenu);
-        QObject::disconnect(btn, &QWidget::customContextMenuRequested, nullptr, nullptr);
-        QObject::connect(btn, &QWidget::customContextMenuRequested, btn, [btn, handler](const QPoint& pos) {
-            handler(btn->mapToGlobal(pos));
-        });
-    };
+void MasterVideoWidget::buildQuickToolbar() {
+    const QString barStyle = QStringLiteral(
+            "QWidget { background-color: rgba(16, 16, 22, 215); border: 1px solid #2D2D38; border-radius: 5px; }"
+            "QPushButton { background-color: #23232E; color: #EAEAEF; border: 1px solid #383846; "
+            "border-radius: 3px; font-size: 10px; font-weight: bold; padding: 3px 4px; }"
+            "QPushButton:hover { background-color: #323242; border-color: #E85D04; }"
+            "QPushButton:checked { background-color: #E85D04; color: #FFFFFF; border-color: #FF7B29; }");
 
-    const QString menuStyle = QStringLiteral(
-            "QMenu { background-color: #16161D; color: #EAEAEF; border: 1px solid #3C3C48; font-size: 11px; }"
-            "QMenu::item { padding: 5px 14px; }"
-            "QMenu::item:selected { background-color: #E85D04; color: #FFFFFF; }");
+    // --- Left Pillar-Box Toolbar (Transitions, Fade, Projector, REC) ---
+    m_pLeftToolbar = new QWidget(this);
+    m_pLeftToolbar->setStyleSheet(barStyle);
+    auto* leftLayout = new QVBoxLayout(m_pLeftToolbar);
+    leftLayout->setContentsMargins(4, 6, 4, 6);
+    leftLayout->setSpacing(4);
 
-    bindRightClick(m_pBtnTransitionDropdown, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu(this);
-        menu.setStyleSheet(menuStyle);
-        const QStringList modes = {
-                QStringLiteral("Mix"), QStringLiteral("Wipe Horizontal"), QStringLiteral("Wipe Vertical"),
-                QStringLiteral("Cut"), QStringLiteral("Zoom"), QStringLiteral("Luma Fade"),
-                QStringLiteral("Slide Push"), QStringLiteral("RGB Glitch")};
-        for (int i = 0; i < modes.size(); ++i) {
-            QAction* act = menu.addAction(modes[i]);
-            act->setCheckable(true);
-            act->setChecked(int(m_transition) == i);
-            connect(act, &QAction::triggered, this, [this, i]() {
-                setTransitionMode(TransitionMode(i));
+    m_pBtnTransitionDropdown = new QPushButton(transitionModeLabel(m_transition), m_pLeftToolbar);
+    m_pBtnTransitionDropdown->setToolTip(QStringLiteral("Left-click: Next Transition | Right-click: Select Mode"));
+    connect(m_pBtnTransitionDropdown, &QPushButton::clicked, this, [this]() {
+        int next = (static_cast<int>(m_transition) + 1) % 8;
+        setTransitionMode(static_cast<TransitionMode>(next));
+    });
+
+    m_pBtnFadeNow = new QPushButton(QStringLiteral("FADE"), m_pLeftToolbar);
+    m_pBtnFadeNow->setToolTip(QStringLiteral("Auto-Transition Crossfader"));
+    connect(m_pBtnFadeNow, &QPushButton::clicked, this, &MasterVideoWidget::triggerAutoTransition);
+
+    m_pBtnProjector = new QPushButton(QStringLiteral("PROJ"), m_pLeftToolbar);
+    m_pBtnProjector->setCheckable(true);
+    m_pBtnProjector->setToolTip(QStringLiteral("Toggle External Projector Output Window"));
+    connect(m_pBtnProjector, &QPushButton::clicked, this, &MasterVideoWidget::toggleProjectorWindow);
+
+    m_pBtnRec = new QPushButton(QStringLiteral("REC"), m_pLeftToolbar);
+    m_pBtnRec->setCheckable(true);
+    m_pBtnRec->setToolTip(QStringLiteral("Left-click: Start/Stop Video Recording | Right-click: Quality & Folder"));
+    connect(m_pBtnRec, &QPushButton::clicked, this, [this]() {
+        if (!m_isRecording) {
+            if (!showPreRecSetupDialog()) {
                 syncToolbarStates();
-            });
-        }
-        menu.exec(globalPos);
-    });
-
-                        bindRightClick(m_pBtnRec, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu(this);
-        menu.setStyleSheet(menuStyle);
-        QAction* res720 = menu.addAction(QStringLiteral("Resolution: 1280x720 (HD)"));
-        res720->setCheckable(true);
-        res720->setChecked(m_recWidth == 1280);
-        connect(res720, &QAction::triggered, this, [this]() {
-            m_recWidth = 1280;
-            m_recHeight = 720;
-        });
-        QAction* res1080 = menu.addAction(QStringLiteral("Resolution: 1920x1080 (Full HD)"));
-        res1080->setCheckable(true);
-        res1080->setChecked(m_recWidth == 1920);
-        connect(res1080, &QAction::triggered, this, [this]() {
-            m_recWidth = 1920;
-            m_recHeight = 1080;
-        });
-        menu.addSeparator();
-        QAction* dirAct = menu.addAction(QStringLiteral("Choose Output Folder..."));
-        connect(dirAct, &QAction::triggered, this, [this]() {
-            QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Select Recording Folder"), m_recSaveDir);
-            if (!dir.isEmpty()) {
-                m_recSaveDir = dir;
+                return;
             }
-        });
-        menu.exec(globalPos);
+            QDir().mkpath(m_recSaveDir);
+            const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"));
+            const QString base = m_recFileName.isEmpty() ? QStringLiteral("PhoenixVJ_%1").arg(stamp) : m_recFileName;
+            m_recordingOutputPath = QDir(m_recSaveDir).filePath(base + QStringLiteral(".mp4"));
+
+            m_pFfmpegProcess = new QProcess(this);
+            QStringList args = {
+                    QStringLiteral("-y"),
+                    QStringLiteral("-f"), QStringLiteral("rawvideo"),
+                    QStringLiteral("-pix_fmt"), QStringLiteral("rgba"),
+                    QStringLiteral("-s"), QStringLiteral("%1x%2").arg(m_recWidth).arg(m_recHeight),
+                    QStringLiteral("-r"), QStringLiteral("30"),
+                    QStringLiteral("-i"), QStringLiteral("-"),
+                    QStringLiteral("-c:v"), QStringLiteral("libx264"),
+                    QStringLiteral("-preset"), QStringLiteral("veryfast"),
+                    QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+                    m_recordingOutputPath};
+            m_pFfmpegProcess->start(QStringLiteral("ffmpeg"), args);
+            if (m_pFfmpegProcess->waitForStarted(1500)) {
+                m_isRecording = true;
+                m_recStartMs = QDateTime::currentMSecsSinceEpoch();
+            } else {
+                QMessageBox::warning(this, tr("Recording Error"),
+                        tr("Could not start FFmpeg. Ensure ffmpeg is installed and in your PATH."));
+                delete m_pFfmpegProcess;
+                m_pFfmpegProcess = nullptr;
+            }
+        } else {
+            m_isRecording = false;
+            if (m_pFfmpegProcess) {
+                m_pFfmpegProcess->closeWriteChannel();
+                m_pFfmpegProcess->waitForFinished(2000);
+                m_pFfmpegProcess->kill();
+                delete m_pFfmpegProcess;
+                m_pFfmpegProcess = nullptr;
+            }
+        }
+        syncToolbarStates();
+        update();
     });
 
-    bindRightClick(m_pBtnCamDropdown, [this, menuStyle](const QPoint& globalPos) {
-        QMenu menu(this);
-        menu.setStyleSheet(menuStyle);
-        QAction* offAct = menu.addAction(QStringLiteral("Camera Off"));
-        connect(offAct, &QAction::triggered, this, [this]() {
+    leftLayout->addWidget(m_pBtnTransitionDropdown);
+    leftLayout->addWidget(m_pBtnFadeNow);
+    leftLayout->addStretch();
+    leftLayout->addWidget(m_pBtnProjector);
+    leftLayout->addWidget(m_pBtnRec);
+
+    // --- Right Pillar-Box Toolbar (Camera, L3RD, OVL, RGB Splash, OTA Social) ---
+    m_pRightToolbar = new QWidget(this);
+    m_pRightToolbar->setStyleSheet(barStyle);
+    auto* rightLayout = new QVBoxLayout(m_pRightToolbar);
+    rightLayout->setContentsMargins(4, 6, 4, 6);
+    rightLayout->setSpacing(4);
+
+    m_pBtnCamDropdown = new QPushButton(QStringLiteral("CAM"), m_pRightToolbar);
+    m_pBtnCamDropdown->setCheckable(true);
+    m_pBtnCamDropdown->setToolTip(QStringLiteral("Left-click: Toggle USB Cam | Right-click: Camera Sources & PiP"));
+    connect(m_pBtnCamDropdown, &QPushButton::clicked, this, [this]() {
+        if (m_cameraSource > 0) {
             stopCameraDevice();
-            syncToolbarStates();
-        });
-        QAction* usb1Act = menu.addAction(QStringLiteral("USB / Built-in Camera 1"));
-        connect(usb1Act, &QAction::triggered, this, [this]() {
+        } else {
             startUsbCamera(0);
+        }
+        syncToolbarStates();
+    });
+
+    m_pBtnLowerThird = new QPushButton(QStringLiteral("L3RD"), m_pRightToolbar);
+    m_pBtnLowerThird->setCheckable(true);
+    m_pBtnLowerThird->setToolTip(QStringLiteral("Left-click: Toggle Lower-Third | Right-click: Edit Text"));
+    connect(m_pBtnLowerThird, &QPushButton::clicked, this, [this](bool checked) {
+        m_lowerThirdEnabled = checked;
+        if (m_pLowerThirdControl) m_pLowerThirdControl->set(checked ? 1.0 : 0.0);
+        syncToolbarStates();
+        update();
+    });
+
+    m_pBtnOverlay = new QPushButton(QStringLiteral("OVL"), m_pRightToolbar);
+    m_pBtnOverlay->setCheckable(true);
+    m_pBtnOverlay->setToolTip(QStringLiteral("Toggle Border / Frame Overlay"));
+    connect(m_pBtnOverlay, &QPushButton::clicked, this, [this](bool checked) {
+        m_overlayEnabled = checked;
+        if (m_pOverlayControl) m_pOverlayControl->set(checked ? 1.0 : 0.0);
+        syncToolbarStates();
+        update();
+    });
+
+    m_pBtnRgbSplash = new QPushButton(QStringLiteral("LED"), m_pRightToolbar);
+    m_pBtnRgbSplash->setCheckable(true);
+    m_pBtnRgbSplash->setToolTip(QStringLiteral("Left-click: Toggle RGB LED Splash | Right-click: Edit Message"));
+    connect(m_pBtnRgbSplash, &QPushButton::clicked, this, [this](bool checked) {
+        m_rgbSplashEnabled = checked;
+        if (m_pRgbSplashControl) m_pRgbSplashControl->set(checked ? 1.0 : 0.0);
+        syncToolbarStates();
+        update();
+    });
+
+    m_pBtnOtaSocial = new QPushButton(QStringLiteral("OTA"), m_pRightToolbar);
+    m_pBtnOtaSocial->setCheckable(true);
+    m_pBtnOtaSocial->setToolTip(QStringLiteral("Left-click: Trigger Social Banner | Right-click: Profiles & Manager"));
+    connect(m_pBtnOtaSocial, &QPushButton::clicked, this, [this]() {
+        if (m_otaOverlay.socialVisible) {
+            m_otaOverlay.socialVisible = false;
             syncToolbarStates();
-        });
-        QAction* wifiAct = menu.addAction(QStringLiteral("Wi-Fi IP Camera Stream..."));
-        connect(wifiAct, &QAction::triggered, this, [this]() {
-            bool ok = false;
-            QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera URL"),
-                    QStringLiteral("MJPEG Stream URL:"), QLineEdit::Normal, m_wifiCamUrl, &ok);
-            if (ok && !url.trimmed().isEmpty()) {
-                startWifiCamera(url.trimmed());
-                syncToolbarStates();
-            }
-        });
-        QAction* pipAct = menu.addAction(QStringLiteral("Picture-in-Picture (PiP) Mode"));
-        pipAct->setCheckable(true);
-        pipAct->setChecked(m_cameraPipMode);
-        connect(pipAct, &QAction::triggered, this, [this](bool checked) {
-            m_cameraPipMode = checked;
             update();
-        });
-        menu.exec(globalPos);
-  
+        } else {
+            triggerSocialOverlay(m_otaOverlay.activeSocialIndex);
+        }
+    });
+
+    rightLayout->addWidget(m_pBtnCamDropdown);
+    rightLayout->addWidget(m_pBtnLowerThird);
+    rightLayout->addWidget(m_pBtnOverlay);
+    rightLayout->addWidget(m_pBtnRgbSplash);
+    rightLayout->addWidget(m_pBtnOtaSocial);
+    rightLayout->addStretch();
+
+    syncToolbarStates();
+    updateToolbarGeometry();
+}
+
+void MasterVideoWidget::syncToolbarStates() {
+    if (m_pBtnTransitionDropdown) {
+        m_pBtnTransitionDropdown->setText(transitionModeLabel(m_transition));
+    }
+    if (m_pBtnProjector) {
+        QSignalBlocker b(m_pBtnProjector);
+        m_pBtnProjector->setChecked(m_pProjectorWindow && m_pProjectorWindow->isVisible());
+    }
+    if (m_pBtnRec) {
+        QSignalBlocker b(m_pBtnRec);
+        m_pBtnRec->setChecked(m_isRecording);
+        if (!m_isRecording) {
+            m_pBtnRec->setText(QStringLiteral("REC"));
+        }
+    }
+    if (m_pBtnCamDropdown) {
+        QSignalBlocker b(m_pBtnCamDropdown);
+        m_pBtnCamDropdown->setChecked(m_cameraSource > 0);
+        m_pBtnCamDropdown->setText(m_cameraSource == 3 ? QStringLiteral("WI-FI") : QStringLiteral("CAM"));
+    }
+    if (m_pBtnLowerThird) {
+        QSignalBlocker b(m_pBtnLowerThird);
+        m_pBtnLowerThird->setChecked(m_lowerThirdEnabled);
+    }
+    if (m_pBtnOverlay) {
+        QSignalBlocker b(m_pBtnOverlay);
+        m_pBtnOverlay->setChecked(m_overlayEnabled);
+    }
+    if (m_pBtnRgbSplash) {
+        QSignalBlocker b(m_pBtnRgbSplash);
+        m_pBtnRgbSplash->setChecked(m_rgbSplashEnabled);
+    }
+    if (m_pBtnOtaSocial) {
+        QSignalBlocker b(m_pBtnOtaSocial);
+        m_pBtnOtaSocial->setChecked(m_otaOverlay.socialVisible);
+    }
+}
+
+bool MasterVideoWidget::showPreRecSetupDialog() {
+    if (m_recSaveDir.isEmpty()) {
+        m_recSaveDir = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("PhoenixVJ — Recording Setup"));
+    auto* form = new QFormLayout(&dlg);
+
+    auto* nameEdit = new QLineEdit(
+            QStringLiteral("PhoenixVJ_%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"))),
+            &dlg);
+    form->addRow(tr("File Name:"), nameEdit);
+
+    auto* resCombo = new QComboBox(&dlg);
+    resCombo->addItem(QStringLiteral("1280x720 (HD)"), 720);
+    resCombo->addItem(QStringLiteral("1920x1080 (Full HD)"), 1080);
+    resCombo->setCurrentIndex(m_recWidth == 1920 ? 1 : 0);
+    form->addRow(tr("Resolution:"), resCombo);
+
+    auto* dirRow = new QHBoxLayout();
+    auto* dirEdit = new QLineEdit(m_recSaveDir, &dlg);
+    auto* browseBtn = new QPushButton(tr("Browse..."), &dlg);
+    connect(browseBtn, &QPushButton::clicked, &dlg, [&]() {
+        QString d = QFileDialog::getExistingDirectory(&dlg, tr("Select Output Folder"), dirEdit->text());
+        if (!d.isEmpty()) dirEdit->setText(d);
+    });
+    dirRow->addWidget(dirEdit);
+    dirRow->addWidget(browseBtn);
+    form->addRow(tr("Save Folder:"), dirRow);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+
+    if (dlg.exec() != QDialog::Accepted) {
+        return false;
+    }
+
+    m_recFileName = nameEdit->text().trimmed();
+    m_recSaveDir = dirEdit->text().trimmed();
+    if (resCombo->currentData().toInt() == 1080) {
+        m_recWidth = 1920;
+        m_recHeight = 1080;
+    } else {
+        m_recWidth = 1280;
+        m_recHeight = 720;
+    }
+    return true;
+}
+
+void MasterVideoWidget::startUsbCamera(int deviceIndex) {
+    stopCameraDevice();
+    m_cameraSource = deviceIndex + 1;
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->setAndConfirm(static_cast<double>(m_cameraSource));
+    }
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    const QList<QCameraInfo> cameras = QCameraInfo::availableCameras();
+    if (cameras.isEmpty()) {
+        m_cameraSource = 0;
+        return;
+    }
+    const int idx = qBound(0, deviceIndex, cameras.size() - 1);
+    m_pUsbCamera = new QCamera(cameras[idx], this);
+    auto* surface = new CameraFrameSurface([this](const QImage& frame) {
+        QMutexLocker locker(&m_cameraMutex);
+        m_latestCameraFrame = frame;
+    }, m_pUsbCamera);
+    m_pUsbCamera->setViewfinder(surface);
+    m_pUsbCamera->start();
+#endif
+}
+
+void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
+    stopCameraDevice();
+    m_wifiCamUrl = streamUrl;
+    m_cameraSource = 3;
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->setAndConfirm(3.0);
+    }
+
+    if (!m_pNetManager) {
+        m_pNetManager = new QNetworkAccessManager(this);
+    }
+    m_mjpegBuffer.clear();
+    QNetworkRequest req{QUrl(streamUrl)};
+    m_pWifiCamReply = m_pNetManager->get(req);
+    connect(m_pWifiCamReply, &QNetworkReply::readyRead, this, [this]() {
+        if (!m_pWifiCamReply) return;
+        m_mjpegBuffer.append(m_pWifiCamReply->readAll());
+        const QByteArray soi("\xFF\xD8", 2);
+        const QByteArray eoi("\xFF\xD9", 2);
+        int start = m_mjpegBuffer.indexOf(soi);
+        int end = m_mjpegBuffer.indexOf(eoi, start + 2);
+        while (start >= 0 && end > start) {
+            QByteArray jpegData = m_mjpegBuffer.mid(start, (end - start) + 2);
+            m_mjpegBuffer.remove(0, end + 2);
+            QImage frame;
+            if (frame.loadFromData(jpegData, "JPEG")) {
+                QMutexLocker locker(&m_cameraMutex);
+                m_latestCameraFrame = frame;
+            }
+            start = m_mjpegBuffer.indexOf(soi);
+            end = m_mjpegBuffer.indexOf(eoi, start + 2);
+        }
+        if (m_mjpegBuffer.size() > 2 * 1024 * 1024) {
+            m_mjpegBuffer.clear();
+        }
+    });
+}
+
+void MasterVideoWidget::stopCameraDevice() {
+    m_cameraSource = 0;
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->setAndConfirm(0.0);
+    }
+    if (m_pUsbCaptureTimer) {
+        m_pUsbCaptureTimer->stop();
+        delete m_pUsbCaptureTimer;
+        m_pUsbCaptureTimer = nullptr;
+    }
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    if (m_pUsbImageCapture) {
+        delete m_pUsbImageCapture;
+        m_pUsbImageCapture = nullptr;
+    }
+#endif
+    if (m_pUsbCamera) {
+        m_pUsbCamera->stop();
+        delete m_pUsbCamera;
+        m_pUsbCamera = nullptr;
+    }
+    if (m_pWifiCamReply) {
+        m_pWifiCamReply->abort();
+        m_pWifiCamReply->deleteLater();
+        m_pWifiCamReply = nullptr;
+    }
+    m_mjpegBuffer.clear();
+    {
+        QMutexLocker locker(&m_cameraMutex);
+        m_latestCameraFrame = QImage();
+    }
+}
+
 void MasterVideoWidget::setupUniqueButtonContextMenus() {
     auto bindRightClick = [](QWidget* btn, std::function<void(const QPoint&)> handler) {
         if (!btn) {
