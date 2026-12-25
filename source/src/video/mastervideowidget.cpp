@@ -718,16 +718,37 @@ void MasterVideoWidget::startUsbCamera(int deviceIndex) {
     }
     const int idx = qBound(0, deviceIndex, cameras.size() - 1);
     m_pUsbCamera = new QCamera(cameras[idx], this);
-    QCameraViewfinderSettings vfSettings;
-    vfSettings.setResolution(640, 480);
-    vfSettings.setMaximumFrameRate(30.0);
-    m_pUsbCamera->setViewfinderSettings(vfSettings);
 
     auto* surface = new CameraFrameSurface([this](const QImage& frame) {
         QMutexLocker locker(&m_cameraMutex);
         m_latestCameraFrame = frame;
     }, m_pUsbCamera);
     m_pUsbCamera->setViewfinder(surface);
+
+    // Pick the best supported ~640px setting with native ARGB32/RGB32 to avoid CPU conversion
+    QCameraViewfinderSettings bestSettings;
+    int bestDiff = 999999;
+    bool bestIsRgb = false;
+    const QList<QCameraViewfinderSettings> supported = m_pUsbCamera->supportedViewfinderSettings();
+    for (const auto& s : supported) {
+        const QSize res = s.resolution();
+        if (res.isEmpty()) {
+            continue;
+        }
+        const int diff = std::abs(res.width() - 640);
+        const bool isRgb = (s.pixelFormat() == QVideoFrame::Format_ARGB32 ||
+                s.pixelFormat() == QVideoFrame::Format_RGB32 ||
+                s.pixelFormat() == QVideoFrame::Format_BGRA32);
+        if (diff < bestDiff || (diff == bestDiff && isRgb && !bestIsRgb)) {
+            bestDiff = diff;
+            bestIsRgb = isRgb;
+            bestSettings = s;
+        }
+    }
+    if (!bestSettings.resolution().isEmpty()) {
+        m_pUsbCamera->setViewfinderSettings(bestSettings);
+    }
+
     m_pUsbCamera->start();
 #endif
 }
@@ -744,36 +765,49 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
         m_pNetManager = new QNetworkAccessManager(this);
     }
     m_mjpegBuffer.clear();
-    QNetworkRequest req{QUrl(streamUrl)};
-    m_pWifiCamReply = m_pNetManager->get(req);
-    connect(m_pWifiCamReply, &QNetworkReply::readyRead, this, [this]() {
-        if (!m_pWifiCamReply) return;
-        m_mjpegBuffer.append(m_pWifiCamReply->readAll());
-        const QByteArray soi("\xFF\xD8", 2);
-        const QByteArray eoi("\xFF\xD9", 2);
-        int start = m_mjpegBuffer.indexOf(soi);
-        int end = m_mjpegBuffer.indexOf(eoi, start + 2);
 
-        while (start >= 0 && end > start) {
-            QByteArray jpegData = m_mjpegBuffer.mid(start, (end - start) + 2);
-            m_mjpegBuffer.remove(0, end + 2);
-            QImage frame;
-            if (frame.loadFromData(jpegData, "JPEG")) {
-                if (frame.width() > 640) {
-                    frame = frame.scaledToWidth(640, Qt::FastTransformation);
-                }
-                QMutexLocker locker(&m_cameraMutex);
-                m_latestCameraFrame = frame;
-            }
-            start = m_mjpegBuffer.indexOf(soi);
-            end = m_mjpegBuffer.indexOf(eoi, start + 2);
+    QNetworkRequest req{QUrl(streamUrl)};
+    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    req.setAttribute(QNetworkRequest::HttpPipeliningAllowedAttribute, false);
+
+    m_pWifiCamReply = m_pNetManager->get(req);
+    m_pWifiCamReply->setReadBufferSize(512 * 1024);
+
+    connect(m_pWifiCamReply, &QNetworkReply::readyRead, this, [this]() {
+        if (!m_pWifiCamReply) {
+            return;
         }
-        if (m_mjpegBuffer.size() > 2 * 1024 * 1024) {
-            m_mjpegBuffer.clear();
+        m_mjpegBuffer.append(m_pWifiCamReply->readAll());
+
+        static const QByteArray soi("\xFF\xD8", 2);
+        static const QByteArray eoi("\xFF\xD9", 2);
+
+        // Jump straight to the newest complete JPEG frame and drop stale queued frames
+        int lastEnd = m_mjpegBuffer.lastIndexOf(eoi);
+        if (lastEnd >= 2) {
+            int lastStart = m_mjpegBuffer.lastIndexOf(soi, lastEnd - 2);
+            if (lastStart >= 0) {
+                const QByteArray latestJpeg = m_mjpegBuffer.mid(lastStart, (lastEnd - lastStart) + 2);
+                m_mjpegBuffer.remove(0, lastEnd + 2);
+
+                QImage frame;
+                if (frame.loadFromData(latestJpeg, "JPEG")) {
+                    QMutexLocker locker(&m_cameraMutex);
+                    m_latestCameraFrame = frame;
+                }
+            }
+        }
+
+        if (m_mjpegBuffer.size() > 1024 * 1024) {
+            int keepFrom = m_mjpegBuffer.lastIndexOf(soi);
+            if (keepFrom > 0) {
+                m_mjpegBuffer.remove(0, keepFrom);
+            } else {
+                m_mjpegBuffer.clear();
+            }
         }
     });
 }
-
 
 void MasterVideoWidget::stopCameraDevice() {
     m_cameraSource = 0;
