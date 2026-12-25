@@ -110,7 +110,6 @@ QString findFfmpegExecutable() {
     }
     return QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
 }
-
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 class CameraFrameSurface : public QAbstractVideoSurface {
   public:
@@ -122,23 +121,32 @@ class CameraFrameSurface : public QAbstractVideoSurface {
     QList<QVideoFrame::PixelFormat> supportedPixelFormats(
             QAbstractVideoBuffer::HandleType type = QAbstractVideoBuffer::NoHandle) const override {
         if (type == QAbstractVideoBuffer::NoHandle) {
+            // Put native RGB formats first so macOS AVFoundation converts on GPU instead of CPU
             return {
-                    QVideoFrame::Format_RGB32,
                     QVideoFrame::Format_ARGB32,
-                    QVideoFrame::Format_ARGB32_Premultiplied,
-                    QVideoFrame::Format_RGB24,
+                    QVideoFrame::Format_RGB32,
                     QVideoFrame::Format_BGRA32,
                     QVideoFrame::Format_BGR32,
-                    QVideoFrame::Format_YUV420P,
-                    QVideoFrame::Format_NV12};
+                    QVideoFrame::Format_ARGB32_Premultiplied,
+                    QVideoFrame::Format_RGB24,
+                    QVideoFrame::Format_NV12,
+                    QVideoFrame::Format_YUV420P};
         }
         return {};
     }
 
     bool present(const QVideoFrame& frame) override {
-        if (!frame.isValid()) {
+        if (!frame.isValid() || !m_onFrame) {
             return false;
         }
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+        // Qt 5.15+ SIMD-accelerated image extraction (avoids manual map/copy overhead)
+        QImage img = frame.image();
+        if (!img.isNull()) {
+            m_onFrame(img);
+            return true;
+        }
+#endif
         QVideoFrame copy(frame);
         if (!copy.map(QAbstractVideoBuffer::ReadOnly)) {
             return false;
@@ -149,10 +157,7 @@ class CameraFrameSurface : public QAbstractVideoSurface {
             img = QImage(copy.bits(), copy.width(), copy.height(), copy.bytesPerLine(), imgFmt).copy();
         }
         copy.unmap();
-        if (!img.isNull() && m_onFrame) {
-            if (img.width() > 640) {
-                img = img.scaledToWidth(640, Qt::FastTransformation);
-            }
+        if (!img.isNull()) {
             m_onFrame(img);
         }
         return true;
@@ -162,6 +167,7 @@ class CameraFrameSurface : public QAbstractVideoSurface {
     std::function<void(const QImage&)> m_onFrame;
 };
 #endif
+
 
 } // namespace
 
