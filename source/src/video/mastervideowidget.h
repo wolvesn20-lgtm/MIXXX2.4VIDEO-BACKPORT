@@ -34,6 +34,12 @@
 #include "control/controlobject.h"
 #include "control/controlproxy.h"
 
+struct AVFormatContext;
+struct AVCodecContext;
+struct AVStream;
+struct AVFrame;
+struct SwsContext;
+
 class MasterVideoWidget;
 
 // --- OTA Social & Overlay Data Structures ---
@@ -161,6 +167,11 @@ class MasterVideoWidget : public QWidget {
     void renderRgbSplashLayer(QPainter& painter, const QRect& targetRect);
     void renderRecBadge(QPainter& painter, const QRect& targetRect);
 
+    // --- Built-in Libav MP4 Recorder (No External FFmpeg Binary Required) ---
+    bool startNativeRecording(const QString& outputPath, int width, int height);
+    void writeNativeRecordingFrame(const QImage& rgbaImage);
+    void stopNativeRecording();
+
     mutable QMutex m_cameraMutex;
 
     // --- OTA Social, Overlay & Pre-Rec Helpers ---
@@ -220,12 +231,19 @@ class MasterVideoWidget : public QWidget {
     QNetworkReply* m_pWifiCamReply{nullptr};
     QByteArray m_mjpegBuffer;
     QString m_wifiCamUrl{QStringLiteral("http://192.168.0")};
+    QString m_wifiCamError;
     QImage m_latestCameraFrame;
 
-    // --- REC State (FFmpeg Pipe & Pre-Rec Setup) ---
+    // --- REC State (Native Libav MP4 Encoder & Pre-Rec Setup) ---
     bool m_isRecording{false};
     qint64 m_recStartMs{0};
     QProcess* m_pFfmpegProcess{nullptr};
+    AVFormatContext* m_pRecFmtCtx{nullptr};
+    AVCodecContext* m_pRecCodecCtx{nullptr};
+    AVStream* m_pRecVideoStream{nullptr};
+    AVFrame* m_pRecYuvFrame{nullptr};
+    SwsContext* m_pRecSwsCtx{nullptr};
+    int64_t m_recFramePts{0};
     QString m_recordingOutputPath;
     QString m_recSaveDir;
     QString m_recFileName;
@@ -237,7 +255,7 @@ class MasterVideoWidget : public QWidget {
     bool m_lowerThirdEnabled{false};
     int m_lowerThirdStyle{0};
     QString m_lowerThirdTitle{QStringLiteral("PHOENIX LIVE")};
-    QString m_lowerThirdSubtitle{QStringLiteral("The Night Wolves Ent")};
+    QString m_lowerThirdSubtitle{QStringLiteral("The Night Wolves Worldwide")};
     QString m_lowerThirdFontFamily{QStringLiteral("Arial Black")};
     double m_lowerThirdScale{1.0};
     QColor m_lowerThirdAccentColor{QColor(232, 93, 4)};
@@ -259,11 +277,18 @@ class MasterVideoWidget : public QWidget {
     QRect m_lastOtaSocialRect;
     QRect m_lastOtaLogoRect;
 
+    // --- RGB LED Splash State & Cached Matrix ---
     bool m_rgbSplashEnabled{false};
-    QString m_rgbSplashText{QStringLiteral("PHOENIX POWERED BY THE NIGHT WOLVES ENT")};
+    QString m_rgbSplashText{QStringLiteral("PHOENIX POWERED BY THE NIGHT WOLVES WORLD WIDE")};
     QString m_rgbSplashFontFamily{QStringLiteral("Arial Black")};
     double m_rgbSplashScale{1.0};
     int m_rgbPhase{0};
+    int m_rgbSplashAnimMode{0}; // 0: Rainbow Matrix, 1: Pop-Up Bounce, 2: Beat Strobe, 3: Marquee Scroll
+    qint64 m_rgbSplashTriggerMs{0};
+    QPixmap m_cachedLedPixmap;
+    QString m_cachedLedText;
+    QSize m_cachedLedSize;
+    int m_cachedLedAnimMode{-1};
 
     // --- Normalized Positioning (0.0 = top/left, 1.0 = bottom/right) ---
     QPointF m_lowerThirdPos{QPointF(0.05, 0.80)};
@@ -281,21 +306,3 @@ class MasterVideoWidget : public QWidget {
 
     bool m_toolbarPinned{false};
     bool m_autoFadeActive{false};
-    int m_fadeDurationMs{1000};
-    double m_autoFadeProgress{0.0};
-    double m_autoFadeStart{0.0};
-    double m_autoFadeTarget{1.0};
-
-    // --- Split Pillar-Box Toolbars ---
-    QWidget* m_pLeftToolbar{nullptr};
-    QWidget* m_pRightToolbar{nullptr};
-    QPushButton* m_pBtnTransitionDropdown{nullptr};
-    QPushButton* m_pBtnFadeNow{nullptr};
-    QPushButton* m_pBtnProjector{nullptr};
-    QPushButton* m_pBtnRec{nullptr};
-    QPushButton* m_pBtnCamDropdown{nullptr};
-    QPushButton* m_pBtnLowerThird{nullptr};
-    QPushButton* m_pBtnOverlay{nullptr};
-    QPushButton* m_pBtnRgbSplash{nullptr};
-    QPushButton* m_pBtnOtaSocial{nullptr};
-};
