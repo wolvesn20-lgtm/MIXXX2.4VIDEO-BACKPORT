@@ -1085,8 +1085,6 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
         connect(wifiAct, &QAction::triggered, this, [this]() {
             bool ok = false;
             QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera URL"),
-            QString url = QInputDialog::getText(this, QStringLiteral("Wi-Fi Camera URL"),
-                    QStringLiteral("MJPEG Stream URL (e.g. http://192.168.1):"),
                     QLineEdit::Normal, m_wifiCamUrl, &ok);
             if (ok && !url.trimmed().isEmpty()) {
                 startWifiCamera(url.trimmed());
