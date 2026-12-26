@@ -2152,3 +2152,329 @@ void MasterVideoWidget::mousePressEvent(QMouseEvent* event) {
             return;
         }
         if (m_otaOverlay.logoVisible && m_lastOtaLogoRect.contains(event->pos())) {
+            m_dragTarget = DragTarget::OtaLogo;
+            m_dragOffset = QPointF(event->pos() - m_lastOtaLogoRect.topLeft());
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+        if (m_lowerThirdEnabled && m_lastLowerThirdRect.contains(event->pos())) {
+            m_dragTarget = DragTarget::LowerThird;
+            m_dragOffset = QPointF(event->pos() - m_lastLowerThirdRect.topLeft());
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+        if (m_overlayEnabled && m_overlayStyle == 2 && m_lastOverlayTextRect.contains(event->pos())) {
+            m_dragTarget = DragTarget::OverlayText;
+            m_dragOffset = QPointF(event->pos() - m_lastOverlayTextRect.topLeft());
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+        if (m_cameraSource > 0 && m_cameraPipMode && m_lastCameraPipRect.contains(event->pos())) {
+            m_dragTarget = DragTarget::CameraPip;
+            m_dragOffset = QPointF(event->pos() - m_lastCameraPipRect.topLeft());
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void MasterVideoWidget::mouseMoveEvent(QMouseEvent* event) {
+    if (m_dragTarget != DragTarget::None) {
+        const QRect canvas = compute16x9Canvas(rect());
+        if (canvas.width() > 0 && canvas.height() > 0) {
+            QPointF newTopLeft = QPointF(event->pos()) - m_dragOffset;
+            double normX = qBound(0.0, (newTopLeft.x() - canvas.left()) / canvas.width(), 0.92);
+            double normY = qBound(0.0, (newTopLeft.y() - canvas.top()) / canvas.height(), 0.92);
+
+            if (m_dragTarget == DragTarget::OtaSocial)        m_otaOverlay.socialNormPos = QPointF(normX, normY);
+            else if (m_dragTarget == DragTarget::OtaLogo)     m_otaOverlay.logoNormPos = QPointF(normX, normY);
+            else if (m_dragTarget == DragTarget::LowerThird)  m_lowerThirdPos = QPointF(normX, normY);
+            else if (m_dragTarget == DragTarget::OverlayText) m_overlayTextPos = QPointF(normX, normY);
+            else if (m_dragTarget == DragTarget::CameraPip)   m_cameraPipPos = QPointF(normX, normY);
+
+            update();
+            return;
+        }
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+void MasterVideoWidget::mouseReleaseEvent(QMouseEvent* event) {
+    if (m_dragTarget != DragTarget::None) {
+        if (m_dragTarget == DragTarget::OtaSocial ||
+            m_dragTarget == DragTarget::OtaLogo ||
+            m_dragTarget == DragTarget::LowerThird) {
+            saveOverlaySettings();
+        }
+        m_dragTarget = DragTarget::None;
+        setCursor(Qt::ArrowCursor);
+    }
+    QWidget::mouseReleaseEvent(event);
+}
+
+// ============================================================================
+// OTA Social, Watermark & Overlay Manager Implementation
+// ============================================================================
+
+QColor MasterVideoWidget::generateRandomVibrantColor() const {
+    int hue = QRandomGenerator::global()->bounded(360);
+    return QColor::fromHsv(hue, 235, 255);
+}
+
+QString MasterVideoWidget::formatSocialHandle(const QString& platformId, const QString& raw) const {
+    QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty()) {
+        return trimmed;
+    }
+    if (platformId == QStringLiteral("youtube") ||
+        platformId == QStringLiteral("instagram") ||
+        platformId == QStringLiteral("tiktok") ||
+        platformId == QStringLiteral("x")) {
+        if (!trimmed.startsWith(QLatin1Char('@')) && !trimmed.startsWith(QStringLiteral("http"))) {
+            return QLatin1Char('@') + trimmed;
+        }
+    }
+    return trimmed;
+}
+
+void MasterVideoWidget::initDefaultSocialProfiles() {
+    m_otaOverlay.profiles = {
+            {QStringLiteral("instagram"), QStringLiteral("Instagram"),
+             QStringLiteral("@djphoenix"), QStringLiteral("FOLLOW FOR LIVE SETS"),
+             QColor(225, 48, 108)},
+            {QStringLiteral("tiktok"), QStringLiteral("TikTok"),
+             QStringLiteral("@djphoenix"), QStringLiteral("CLIPS & BEHIND THE DECKS"),
+             QColor(0, 242, 234)},
+            {QStringLiteral("youtube"), QStringLiteral("YouTube"),
+             QStringLiteral("@PhoenixVJ"), QStringLiteral("SUBSCRIBE FOR FULL MIXES"),
+             QColor(255, 0, 0)},
+            {QStringLiteral("soundcloud"), QStringLiteral("SoundCloud"),
+             QStringLiteral("https://soundcloud.com"), QStringLiteral("STREAM AUDIO RELEASES"),
+             QColor(255, 85, 0)},
+            {QStringLiteral("twitch"), QStringLiteral("Twitch"),
+             QStringLiteral("twitch.tv/djphoenix"), QStringLiteral("LIVE STREAMING NOW"),
+             QColor(145, 70, 255)},
+            {QStringLiteral("x"), QStringLiteral("X / Twitter"),
+             QStringLiteral("@djphoenix"), QStringLiteral("TOUR DATES & UPDATES"),
+             QColor(29, 155, 240)}};
+}
+
+void MasterVideoWidget::loadOverlaySettings() {
+    initDefaultSocialProfiles();
+    QSettings settings(QStringLiteral("PhoenixVJ"), QStringLiteral("MasterVideoWidget"));
+
+    m_otaOverlay.fontFamily = settings.value(QStringLiteral("ota/fontFamily"), m_otaOverlay.fontFamily).toString();
+    m_otaOverlay.fontSize = settings.value(QStringLiteral("ota/fontSize"), m_otaOverlay.fontSize).toInt();
+    m_otaOverlay.socialNormPos = settings.value(QStringLiteral("ota/socialPos"), m_otaOverlay.socialNormPos).toPointF();
+    m_otaOverlay.socialScale = settings.value(QStringLiteral("ota/socialScale"), m_otaOverlay.socialScale).toFloat();
+    m_otaOverlay.cycleIntervalSec = qBound(2, settings.value(QStringLiteral("ota/cycleIntervalSec"), 8).toInt(), 120);
+    const int savedAnim = settings.value(QStringLiteral("ota/animMode"), int(m_otaOverlay.animMode)).toInt();
+    m_otaOverlay.animMode = OverlayAnim(savedAnim);
+    m_otaOverlay.randomColorMode = settings.value(QStringLiteral("ota/randomColor"), false).toBool();
+
+    m_otaOverlay.logoVisible = settings.value(QStringLiteral("ota/logoVisible"), false).toBool();
+    m_otaOverlay.logoPath = settings.value(QStringLiteral("ota/logoPath")).toString();
+    m_otaOverlay.logoNormPos = settings.value(QStringLiteral("ota/logoPos"), m_otaOverlay.logoNormPos).toPointF();
+    m_otaOverlay.logoScale = settings.value(QStringLiteral("ota/logoScale"), m_otaOverlay.logoScale).toFloat();
+    if (!m_otaOverlay.logoPath.isEmpty()) {
+        m_otaOverlay.logoImage.load(m_otaOverlay.logoPath);
+    }
+
+    for (int i = 0; i < m_otaOverlay.profiles.size(); ++i) {
+        const QString prefix = QStringLiteral("ota/profile_%1/").arg(i);
+        m_otaOverlay.profiles[i].handle = settings.value(prefix + QStringLiteral("handle"),
+                m_otaOverlay.profiles[i].handle).toString();
+        m_otaOverlay.profiles[i].subtitle = settings.value(prefix + QStringLiteral("subtitle"),
+                m_otaOverlay.profiles[i].subtitle).toString();
+        QVariant colVar = settings.value(prefix + QStringLiteral("color"));
+        if (colVar.isValid() && colVar.canConvert(QMetaType::QColor)) {
+            m_otaOverlay.profiles[i].brandColor = qvariant_cast<QColor>(colVar);
+        }
+    }
+
+    m_lowerThirdPos = settings.value(QStringLiteral("l3/pos"), m_lowerThirdPos).toPointF();
+    m_lowerThirdTitle = settings.value(QStringLiteral("l3/title"), m_lowerThirdTitle).toString();
+    m_lowerThirdSubtitle = settings.value(QStringLiteral("l3/subtitle"), m_lowerThirdSubtitle).toString();
+
+    m_rgbSplashText = settings.value(QStringLiteral("splash/text"), m_rgbSplashText).toString();
+    m_rgbSplashFontFamily = settings.value(QStringLiteral("splash/font"), m_rgbSplashFontFamily).toString();
+    m_rgbSplashAnimMode = qBound(0, settings.value(QStringLiteral("splash/animMode"), 0).toInt(), 3);
+}
+
+void MasterVideoWidget::saveOverlaySettings() {
+    QSettings settings(QStringLiteral("PhoenixVJ"), QStringLiteral("MasterVideoWidget"));
+
+    settings.setValue(QStringLiteral("ota/fontFamily"), m_otaOverlay.fontFamily);
+    settings.setValue(QStringLiteral("ota/fontSize"), m_otaOverlay.fontSize);
+    settings.setValue(QStringLiteral("ota/socialPos"), m_otaOverlay.socialNormPos);
+    settings.setValue(QStringLiteral("ota/socialScale"), m_otaOverlay.socialScale);
+    settings.setValue(QStringLiteral("ota/cycleIntervalSec"), m_otaOverlay.cycleIntervalSec);
+    settings.setValue(QStringLiteral("ota/animMode"), int(m_otaOverlay.animMode));
+    settings.setValue(QStringLiteral("ota/randomColor"), m_otaOverlay.randomColorMode);
+
+    settings.setValue(QStringLiteral("ota/logoVisible"), m_otaOverlay.logoVisible);
+    settings.setValue(QStringLiteral("ota/logoPath"), m_otaOverlay.logoPath);
+    settings.setValue(QStringLiteral("ota/logoPos"), m_otaOverlay.logoNormPos);
+    settings.setValue(QStringLiteral("ota/logoScale"), m_otaOverlay.logoScale);
+
+    for (int i = 0; i < m_otaOverlay.profiles.size(); ++i) {
+        const QString prefix = QStringLiteral("ota/profile_%1/").arg(i);
+        settings.setValue(prefix + QStringLiteral("handle"), m_otaOverlay.profiles[i].handle);
+        settings.setValue(prefix + QStringLiteral("subtitle"), m_otaOverlay.profiles[i].subtitle);
+        settings.setValue(prefix + QStringLiteral("color"), m_otaOverlay.profiles[i].brandColor);
+    }
+
+    settings.setValue(QStringLiteral("l3/pos"), m_lowerThirdPos);
+    settings.setValue(QStringLiteral("l3/title"), m_lowerThirdTitle);
+    settings.setValue(QStringLiteral("l3/subtitle"), m_lowerThirdSubtitle);
+
+    settings.setValue(QStringLiteral("splash/text"), m_rgbSplashText);
+    settings.setValue(QStringLiteral("splash/font"), m_rgbSplashFontFamily);
+    settings.setValue(QStringLiteral("splash/animMode"), m_rgbSplashAnimMode);
+}
+
+void MasterVideoWidget::triggerSocialOverlay(int profileIndex) {
+    if (m_otaOverlay.profiles.isEmpty()) {
+        initDefaultSocialProfiles();
+    }
+    if (profileIndex < 0 || profileIndex >= m_otaOverlay.profiles.size()) {
+        profileIndex = 0;
+    }
+
+    m_otaOverlay.activeSocialIndex = profileIndex;
+    m_otaOverlay.socialVisible = true;
+    m_otaOverlay.triggerMs = QDateTime::currentMSecsSinceEpoch();
+
+    if (m_otaOverlay.animMode == OverlayAnim::RandomEachTrigger ||
+        m_otaOverlay.animMode == OverlayAnim::BeatSync1 ||
+        m_otaOverlay.animMode == OverlayAnim::BeatSync4) {
+        int pick = QRandomGenerator::global()->bounded(4);
+        m_otaOverlay.latchedAnim = OverlayAnim(pick);
+    } else {
+        m_otaOverlay.latchedAnim = m_otaOverlay.animMode;
+    }
+
+    if (m_otaOverlay.randomColorMode) {
+        m_otaOverlay.latchedColor = generateRandomVibrantColor();
+    } else {
+        m_otaOverlay.latchedColor = m_otaOverlay.profiles[profileIndex].brandColor;
+    }
+
+    syncToolbarStates();
+    update();
+}
+
+void MasterVideoWidget::onPromoLoopTimeout() {
+    if (m_otaOverlay.profiles.isEmpty()) {
+        initDefaultSocialProfiles();
+    }
+    int nextIndex = (m_otaOverlay.activeSocialIndex + 1) % m_otaOverlay.profiles.size();
+    triggerSocialOverlay(nextIndex);
+}
+
+void MasterVideoWidget::drawOtaSocialOverlays(QPainter& painter, const QRect& targetRect) {
+    if (targetRect.width() <= 0 || targetRect.height() <= 0) {
+        return;
+    }
+
+    if (m_otaOverlay.logoVisible && !m_otaOverlay.logoImage.isNull()) {
+        int baseW = qRound(targetRect.width() * 0.14 * m_otaOverlay.logoScale);
+        QSize scaledSize = m_otaOverlay.logoImage.size().scaled(
+                qMax(24, baseW), qMax(24, baseW), Qt::KeepAspectRatio);
+        int lx = targetRect.left() + qRound(targetRect.width() * m_otaOverlay.logoNormPos.x());
+        int ly = targetRect.top() + qRound(targetRect.height() * m_otaOverlay.logoNormPos.y());
+        QRect logoRect(lx, ly, scaledSize.width(), scaledSize.height());
+        m_lastOtaLogoRect = logoRect;
+
+        painter.save();
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        painter.drawImage(logoRect, m_otaOverlay.logoImage);
+        painter.restore();
+    } else {
+        m_lastOtaLogoRect = QRect();
+    }
+
+    if (!m_otaOverlay.socialVisible || m_otaOverlay.profiles.isEmpty()) {
+        m_lastOtaSocialRect = QRect();
+        return;
+    }
+
+    int idx = qBound(0, m_otaOverlay.activeSocialIndex, m_otaOverlay.profiles.size() - 1);
+    const SocialProfile& prof = m_otaOverlay.profiles[idx];
+
+    qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - m_otaOverlay.triggerMs;
+    double animT = qBound(0.0, elapsed / 450.0, 1.0);
+    double ease = 1.0 - std::pow(1.0 - animT, 3.0);
+
+    double scaleRatio = (targetRect.height() / 720.0) * m_otaOverlay.socialScale;
+    int titlePx = qMax(12, qRound(m_otaOverlay.fontSize * scaleRatio));
+    int subPx = qMax(9, qRound((m_otaOverlay.fontSize * 0.52) * scaleRatio));
+
+    QFont titleFont(m_otaOverlay.fontFamily);
+    titleFont.setPixelSize(titlePx);
+    titleFont.setBold(true);
+
+    QFont subFont(QStringLiteral("Arial"));
+    subFont.setPixelSize(subPx);
+    subFont.setBold(true);
+
+    QString handleText = formatSocialHandle(prof.platformId, prof.handle);
+    QFontMetrics fmTitle(titleFont);
+    QFontMetrics fmSub(subFont);
+
+    int padX = qMax(12, qRound(18 * scaleRatio));
+    int padY = qMax(8, qRound(10 * scaleRatio));
+    int accentW = qMax(6, qRound(8 * scaleRatio));
+    int textW = qMax(fmTitle.horizontalAdvance(handleText),
+            fmSub.horizontalAdvance(prof.subtitle.toUpper()));
+    int boxW = accentW + padX * 2 + textW;
+    int boxH = padY * 2 + fmTitle.height() + fmSub.height() + qRound(2 * scaleRatio);
+
+    int bx = targetRect.left() + qRound(targetRect.width() * m_otaOverlay.socialNormPos.x());
+    int by = targetRect.top() + qRound(targetRect.height() * m_otaOverlay.socialNormPos.y());
+
+    double opacity = 1.0;
+    QColor accentColor = m_otaOverlay.latchedColor.isValid() ? m_otaOverlay.latchedColor : prof.brandColor;
+
+    if (m_otaOverlay.latchedAnim == OverlayAnim::SlideLeft) {
+        bx -= qRound((1.0 - ease) * (boxW + 40));
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::SlideUp) {
+        by += qRound((1.0 - ease) * 45);
+        opacity = ease;
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::Fade) {
+        opacity = ease;
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::RgbPulse) {
+        int hue = int((QDateTime::currentMSecsSinceEpoch() / 8) % 360);
+        accentColor = QColor::fromHsv(hue, 240, 255);
+    }
+
+    QRect badgeRect(bx, by, boxW, boxH);
+    m_lastOtaSocialRect = badgeRect;
+
+    painter.save();
+    painter.setOpacity(opacity);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    QPainterPath bgPath;
+    bgPath.addRoundedRect(badgeRect, 8 * scaleRatio, 8 * scaleRatio);
+    painter.fillPath(bgPath, QColor(14, 14, 20, 225));
+    painter.setPen(QPen(accentColor, qMax(1.5, 2.0 * scaleRatio)));
+    painter.drawPath(bgPath);
+
+    QRect stripeRect(badgeRect.left(), badgeRect.top(), accentW, badgeRect.height());
+    painter.fillRect(stripeRect, accentColor);
+
+    int textX = badgeRect.left() + accentW + padX;
+    int titleY = badgeRect.top() + padY + fmTitle.ascent();
+    painter.setFont(titleFont);
+    painter.setPen(Qt::white);
+    painter.drawText(textX, titleY, handleText);
+
+    int subY = titleY + fmTitle.descent() + qRound(2 * scaleRatio) + fmSub.ascent();
+    painter.setFont(subFont);
+    painter.setPen(accentColor);
+    painter.drawText(textX, subY, prof.subtitle.toUpper());
+
+    painter.restore();
+}
