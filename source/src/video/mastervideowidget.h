@@ -306,3 +306,7 @@ class MasterVideoWidget : public QWidget {
 
     bool m_toolbarPinned{false};
     bool m_autoFadeActive{false};
+    bool m_toolbarPinned{false};
+    bool m_autoFadeActive{false};
+    // ... any remaining member pointers (e.g., QWidget* m_pToolbar, QPushButton* ..., QComboBox* ...)
+};
