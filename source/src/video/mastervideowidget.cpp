@@ -280,9 +280,6 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
     m_pBeatSyncControl->connectValueChangeRequest(this, [this](double v) {
         m_beatSyncEnabled = (v > 0.5);
         m_pBeatSyncControl->setAndConfirm(m_beatSyncEnabled ? 1.0 : 0.0);
-    m_pBeatSyncControl->connectValueChangeRequest(this, [this](double v) {
-        m_beatSyncEnabled = (v > 0.5);
-        m_pBeatSyncControl->setAndConfirm(m_beatSyncEnabled ? 1.0 : 0.0);
         syncToolbarStates();
     });
     m_pCameraSourceControl->connectValueChangeRequest(this, [this](double v) {
