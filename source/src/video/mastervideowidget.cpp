@@ -1579,4 +1579,222 @@ void MasterVideoWidget::openOverlayManagerDialog() {
 
     dlg.exec();
 }
+void MasterVideoWidget::editLowerThirdText() {
+    openOverlayManagerDialog();
+}
+
+void MasterVideoWidget::editSplashText() {
+    openOverlayManagerDialog();
+}
+
+void MasterVideoWidget::triggerAutoTransition() {
+    if (!m_pCrossfader) {
+        return;
+    }
+    if (m_randomTransition) {
+        int randMode = QRandomGenerator::global()->bounded(8);
+        setTransitionMode(static_cast<TransitionMode>(randMode));
+    }
+    double current = m_pCrossfader->get();
+    m_autoFadeStart = current;
+    m_autoFadeTarget = (current <= 0.0) ? 1.0 : -1.0;
+    m_autoFadeProgress = 0.0;
+    m_autoFadeActive = true;
+
+    if (m_autoPlayEnabled) {
+        if (m_autoFadeTarget > 0.0 && m_pPlay2 && m_pPlay2->get() < 0.5) {
+            m_pPlay2->set(1.0);
+        } else if (m_autoFadeTarget < 0.0 && m_pPlay1 && m_pPlay1->get() < 0.5) {
+            m_pPlay1->set(1.0);
+        }
+    }
+}
+
+void MasterVideoWidget::setTransitionMode(TransitionMode mode) {
+    m_transition = mode;
+    if (m_pTransitionControl) {
+        m_pTransitionControl->setAndConfirm(static_cast<double>(mode));
+    }
+    syncToolbarStates();
+    update();
+}
+
+void MasterVideoWidget::toggleProjectorWindow() {
+    if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
+        m_pProjectorWindow->close();
+        syncToolbarStates();
+        return;
+    }
+
+    if (!m_pProjectorWindow) {
+        m_pProjectorWindow = new ProjectorWindow(this);
+        connect(m_pProjectorWindow, &ProjectorWindow::windowClosed, this, [this]() {
+            m_pProjectorWindow->deleteLater();
+            m_pProjectorWindow = nullptr;
+            syncToolbarStates();
+        });
+    }
+
+    m_pProjectorWindow->show();
+    m_pProjectorWindow->raise();
+    m_pProjectorWindow->activateWindow();
+    syncToolbarStates();
+}
+
+void MasterVideoWidget::mouseDoubleClickEvent(QMouseEvent* event) {
+    Q_UNUSED(event);
+    toggleProjectorWindow();
+}
+
+void MasterVideoWidget::contextMenuEvent(QContextMenuEvent* event) {
+    QMenu menu(this);
+
+    QAction* editSocialAct = menu.addAction(QStringLiteral("Unified Overlay, Text & Watermark Manager..."));
+    connect(editSocialAct, &QAction::triggered, this, &MasterVideoWidget::openOverlayManagerDialog);
+
+    QAction* cycleOverlayAct = menu.addAction(QStringLiteral("Cycle Overlay Style (Neon / Scanlines / Text)"));
+    connect(cycleOverlayAct, &QAction::triggered, this, [this]() {
+        m_overlayStyle = (m_overlayStyle + 1) % 3;
+        m_overlayEnabled = true;
+        if (m_pOverlayControl) m_pOverlayControl->set(1.0);
+        update();
+    });
+
+    menu.addSeparator();
+
+    QAction* popOutAct = menu.addAction(
+            (m_pProjectorWindow && m_pProjectorWindow->isVisible())
+                    ? QStringLiteral("Close Phoenix Projector Window")
+                    : QStringLiteral("Pop Out Phoenix Projector Window"));
+    connect(popOutAct, &QAction::triggered, this, &MasterVideoWidget::toggleProjectorWindow);
+
+    QAction* pinToolbarAct = menu.addAction(QStringLiteral("Pin Quick Access Bar"));
+    pinToolbarAct->setCheckable(true);
+    pinToolbarAct->setChecked(m_toolbarPinned);
+    connect(pinToolbarAct, &QAction::triggered, this, [this](bool checked) {
+        m_toolbarPinned = checked;
+        updateToolbarGeometry();
+    });
+
+    menu.exec(event->globalPos());
+}
+
+// ============================================================================
+// Master Composite Renderer
+// ============================================================================
+
+void MasterVideoWidget::renderComposite(QPainter& painter, const QRect& bounds, bool isProjectorOutput) {
+    painter.fillRect(bounds, Qt::black);
+    const QRect targetRect = compute16x9Canvas(bounds);
+
+    double xfader = m_pCrossfader ? qBound(0.0, (m_pCrossfader->get() + 1.0) * 0.5, 1.0) : 0.5;
+    double upfader1 = m_pVol1 ? qBound(0.0, m_pVol1->get(), 1.0) : 1.0;
+    double upfader2 = m_pVol2 ? qBound(0.0, m_pVol2->get(), 1.0) : 1.0;
+
+    if (!VideoWidget::isUpfaderPreviewEnabled()) {
+        upfader1 = 1.0;
+        upfader2 = 1.0;
+    }
+
+    if (!isProjectorOutput && m_cueTransition) {
+        xfader = (xfader < 0.5) ? 1.0 : 0.0;
+    }
+
+    QImage frame1 = VideoWidget::getLatestFrame(0);
+    QImage frame2 = VideoWidget::getLatestFrame(1);
+
+    if (m_cameraSource > 0 && !m_cameraPipMode) {
+        renderCameraLayer(painter, targetRect);
+    }
+
+    int mode = static_cast<int>(m_transition);
+    if (mode == 0) {
+        drawCentered(painter, targetRect, frame1, (1.0 - xfader) * upfader1);
+        drawCentered(painter, targetRect, frame2, xfader * upfader2);
+    } else if (mode == 1) {
+        drawCentered(painter, targetRect, frame1, upfader1);
+        int splitX = qRound(targetRect.width() * xfader);
+        if (splitX > 0 && !frame2.isNull()) {
+            painter.save();
+            painter.setClipRect(QRect(targetRect.x(), targetRect.y(), splitX, targetRect.height()));
+            drawCentered(painter, targetRect, frame2, upfader2);
+            painter.restore();
+        }
+    } else if (mode == 2) {
+        drawCentered(painter, targetRect, frame1, upfader1);
+        int splitY = qRound(targetRect.height() * xfader);
+        if (splitY > 0 && !frame2.isNull()) {
+            painter.save();
+            painter.setClipRect(QRect(targetRect.x(), targetRect.y(), targetRect.width(), splitY));
+            drawCentered(painter, targetRect, frame2, upfader2);
+            painter.restore();
+        }
+    } else if (mode == 3) {
+        if (xfader < 0.5) {
+            drawCentered(painter, targetRect, frame1, upfader1);
+        } else {
+            drawCentered(painter, targetRect, frame2, upfader2);
+        }
+    } else if (mode == 4) {
+        drawCentered(painter, targetRect, frame1, upfader1);
+        if (xfader > 0.01 && !frame2.isNull()) {
+            int w = qRound(targetRect.width() * xfader);
+            int h = qRound(targetRect.height() * xfader);
+            QRect zoomRect(targetRect.center().x() - w / 2, targetRect.center().y() - h / 2, w, h);
+            painter.save();
+            painter.setClipRect(zoomRect);
+            drawCentered(painter, targetRect, frame2, upfader2);
+            painter.restore();
+        }
+    } else if (mode == 5) {
+        if (xfader < 0.5) {
+            drawCentered(painter, targetRect, frame1, (1.0 - xfader * 2.0) * upfader1);
+        } else {
+            drawCentered(painter, targetRect, frame2, ((xfader - 0.5) * 2.0) * upfader2);
+        }
+    } else if (mode == 6) {
+        int offset = qRound(targetRect.width() * xfader);
+        drawCentered(painter, targetRect.translated(-offset, 0), frame1, upfader1);
+        drawCentered(painter, targetRect.translated(targetRect.width() - offset, 0), frame2, upfader2);
+    } else {
+        drawCentered(painter, targetRect, frame1, upfader1);
+        int halfW = qRound((targetRect.width() * 0.5) * xfader);
+        if (halfW > 0 && !frame2.isNull()) {
+            painter.save();
+            QRegion doors(QRect(targetRect.x(), targetRect.y(), halfW, targetRect.height()));
+            doors += QRect(targetRect.right() - halfW + 1, targetRect.y(), halfW, targetRect.height());
+            painter.setClipRegion(doors);
+            drawCentered(painter, targetRect, frame2, upfader2);
+            painter.restore();
+        }
+    }
+
+    if (m_cameraSource > 0 && m_cameraPipMode) {
+        renderCameraLayer(painter, targetRect);
+    }
+
+    renderOverlayLayer(painter, targetRect);
+    renderLowerThirdLayer(painter, targetRect);
+    drawOtaSocialOverlays(painter, targetRect);
+    renderRgbSplashLayer(painter, targetRect);
+
+    if (!isProjectorOutput) {
+        renderRecBadge(painter, targetRect);
+    }
+
+    if (!isProjectorOutput && m_cueTransition) {
+        painter.save();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(217, 83, 79, 220));
+        painter.drawRoundedRect(QRect(targetRect.x() + 6, targetRect.y() + 6, 74, 16), 3, 3);
+        painter.setPen(Qt::white);
+        QFont f = painter.font();
+        f.setPointSize(8);
+        f.setBold(true);
+        painter.setFont(f);
+        painter.drawText(QRect(targetRect.x() + 6, targetRect.y() + 6, 74, 16),
+                Qt::AlignCenter, QStringLiteral("CUE PREVIEW"));
+        painter.restore();
+    }
+}
 
