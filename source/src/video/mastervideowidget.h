@@ -304,9 +304,24 @@ class MasterVideoWidget : public QWidget {
     DragTarget m_dragTarget{DragTarget::None};
     QPointF m_dragOffset;
 
+    // --- Auto-Fade Animation State ---
     bool m_toolbarPinned{false};
     bool m_autoFadeActive{false};
-    bool m_toolbarPinned{false};
-    bool m_autoFadeActive{false};
-    // ... any remaining member pointers (e.g., QWidget* m_pToolbar, QPushButton* ..., QComboBox* ...)
+    double m_autoFadeStart{0.0};
+double m_autoFadeTarget{0.0};
+double m_autoFadeProgress{0.0};
+int m_fadeDurationMs{1000};
+// --- Quick-Access Pillar-Box Toolbars ---
+QWidget* m_pLeftToolbar{nullptr};
+QWidget* m_pRightToolbar{nullptr};
+QPushButton* m_pBtnTransitionDropdown{nullptr};
+QPushButton* m_pBtnFadeNow{nullptr};
+QPushButton* m_pBtnRandomTrans{nullptr};
+QPushButton* m_pBtnProjector{nullptr};
+QPushButton* m_pBtnRec{nullptr};
+QPushButton* m_pBtnCamDropdown{nullptr};
+QPushButton* m_pBtnLowerThird{nullptr};
+QPushButton* m_pBtnOverlay{nullptr};
+QPushButton* m_pBtnRgbSplash{nullptr};
+QPushButton* m_pBtnOtaSocial{nullptr};
 };
