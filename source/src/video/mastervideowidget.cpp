@@ -33,6 +33,7 @@
 
 #include "control/controlobject.h"
 #include "control/controlproxy.h"
+#include "mastervideowidget.moc"
 
 struct AVFormatContext;
 struct AVCodecContext;
