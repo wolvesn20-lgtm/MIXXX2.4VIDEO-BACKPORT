@@ -568,11 +568,169 @@ void MasterVideoWidget::stopNativeRecording() {
         while (avcodec_receive_packet(m_pRecCodecCtx, pkt) == 0) {
             av_packet_rescale_ts(pkt, m_pRecCodecCtx->time_base, m_pRecVideoStream->time_base);
             pkt->stream_index = m_pRecVideoStream->index;
+bool MasterVideoWidget::startNativeRecording(const QString& outputPath, int width, int height) {
+    stopNativeRecording();
+
+    const QByteArray pathUtf8 = outputPath.toUtf8();
+    if (avformat_alloc_output_context2(&m_pRecFmtCtx, nullptr, "mp4", pathUtf8.constData()) < 0 || !m_pRecFmtCtx) {
+        return false;
+    }
+
+    m_pRecVideoStream = avformat_new_stream(m_pRecFmtCtx, nullptr);
+    if (!m_pRecVideoStream) {
+        stopNativeRecording();
+        return false;
+    }
+    m_pRecVideoStream->id = 0;
+    m_pRecVideoStream->time_base = AVRational{1, 30};
+
+    auto tryOpenEncoder = [&](const AVCodec* candidate) -> bool {
+        if (!candidate) {
+            return false;
+        }
+        AVCodecContext* ctx = avcodec_alloc_context3(candidate);
+        if (!ctx) {
+            return false;
+        }
+
+        ctx->codec_id = candidate->id;
+        ctx->bit_rate = (width >= 1920) ? 8000000 : 4500000;
+        ctx->width = width;
+        ctx->height = height;
+        ctx->time_base = AVRational{1, 30};
+        ctx->framerate = AVRational{30, 1};
+        ctx->gop_size = 30;
+        ctx->max_b_frames = 0;
+        ctx->pix_fmt = AV_PIX_FMT_YUV420P;
+
+        if (m_pRecFmtCtx->oformat->flags & AVFMT_GLOBALHEADER) {
+            ctx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+        }
+
+        AVDictionary* opts = nullptr;
+        const QByteArray codecName(candidate->name);
+        if (codecName == "h264_videotoolbox") {
+            av_dict_set(&opts, "allow_sw", "1", 0);
+            av_dict_set(&opts, "realtime", "1", 0);
+        } else if (codecName == "libx264") {
+            av_dict_set(&opts, "preset", "ultrafast", 0);
+            av_dict_set(&opts, "tune", "zerolatency", 0);
+        }
+
+        const int ret = avcodec_open2(ctx, candidate, &opts);
+        av_dict_free(&opts);
+
+        if (ret < 0) {
+            avcodec_free_context(&ctx);
+            return false;
+        }
+
+        m_pRecCodecCtx = ctx;
+        return true;
+    };
+
+    // Try VideoToolbox (with allow_sw=1), then libx264, then generic H.264/MPEG-4
+    if (!tryOpenEncoder(avcodec_find_encoder_by_name("h264_videotoolbox")) &&
+        !tryOpenEncoder(avcodec_find_encoder_by_name("libx264")) &&
+        !tryOpenEncoder(avcodec_find_encoder(AV_CODEC_ID_H264)) &&
+        !tryOpenEncoder(avcodec_find_encoder(AV_CODEC_ID_MPEG4))) {
+        stopNativeRecording();
+        return false;
+    }
+
+    if (avcodec_parameters_from_context(m_pRecVideoStream->codecpar, m_pRecCodecCtx) < 0) {
+        stopNativeRecording();
+        return false;
+    }
+
+    if (!(m_pRecFmtCtx->oformat->flags & AVFMT_NOFILE)) {
+        if (avio_open(&m_pRecFmtCtx->pb, pathUtf8.constData(), AVIO_FLAG_WRITE) < 0) {
+            stopNativeRecording();
+            return false;
+        }
+    }
+
+    if (avformat_write_header(m_pRecFmtCtx, nullptr) < 0) {
+        stopNativeRecording();
+        return false;
+    }
+
+    m_pRecYuvFrame = av_frame_alloc();
+    if (!m_pRecYuvFrame) {
+        stopNativeRecording();
+        return false;
+    }
+    m_pRecYuvFrame->format = AV_PIX_FMT_YUV420P;
+    m_pRecYuvFrame->width = width;
+    m_pRecYuvFrame->height = height;
+    if (av_frame_get_buffer(m_pRecYuvFrame, 32) < 0) {
+        stopNativeRecording();
+        return false;
+    }
+
+    m_pRecSwsCtx = sws_getContext(
+            width, height, AV_PIX_FMT_BGRA,
+            width, height, AV_PIX_FMT_YUV420P,
+            SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
+    if (!m_pRecSwsCtx) {
+        stopNativeRecording();
+        return false;
+    }
+
+    m_recFramePts = 0;
+    return true;
+}
+
+void MasterVideoWidget::writeNativeRecordingFrame(const QImage& rgbaImage) {
+    if (!m_pRecFmtCtx || !m_pRecCodecCtx || !m_pRecVideoStream || !m_pRecYuvFrame || !m_pRecSwsCtx || rgbaImage.isNull()) {
+        return;
+    }
+
+    QImage frame = rgbaImage;
+    if (frame.width() != m_pRecCodecCtx->width || frame.height() != m_pRecCodecCtx->height) {
+        frame = frame.scaled(m_pRecCodecCtx->width, m_pRecCodecCtx->height, Qt::IgnoreAspectRatio, Qt::FastTransformation);
+    }
+    if (frame.format() != QImage::Format_ARGB32 && frame.format() != QImage::Format_RGB32) {
+        frame = frame.convertToFormat(QImage::Format_RGB32);
+    }
+
+    if (av_frame_make_writable(m_pRecYuvFrame) < 0) {
+        return;
+    }
+    const uint8_t* srcSlice[1] = {frame.constBits()};
+    int srcStride[1] = {static_cast<int>(frame.bytesPerLine())};
+    sws_scale(m_pRecSwsCtx, srcSlice, srcStride, 0, m_pRecCodecCtx->height,
+            m_pRecYuvFrame->data, m_pRecYuvFrame->linesize);
+
+    m_pRecYuvFrame->pts = m_recFramePts++;
+
+    if (avcodec_send_frame(m_pRecCodecCtx, m_pRecYuvFrame) >= 0) {
+        AVPacket* pkt = av_packet_alloc();
+        while (pkt && avcodec_receive_packet(m_pRecCodecCtx, pkt) == 0) {
+            av_packet_rescale_ts(pkt, m_pRecCodecCtx->time_base, m_pRecVideoStream->time_base);
+            pkt->stream_index = m_pRecVideoStream->index;
             av_interleaved_write_frame(m_pRecFmtCtx, pkt);
             av_packet_unref(pkt);
         }
         av_packet_free(&pkt);
-        av_write_trailer(m_pRecFmtCtx);
+    }
+}
+
+void MasterVideoWidget::stopNativeRecording() {
+    if (m_pRecCodecCtx && m_pRecFmtCtx && m_pRecVideoStream && m_pRecFmtCtx->pb) {
+        if (avcodec_is_open(m_pRecCodecCtx) && avcodec_send_frame(m_pRecCodecCtx, nullptr) >= 0) {
+            AVPacket* pkt = av_packet_alloc();
+            while (pkt && avcodec_receive_packet(m_pRecCodecCtx, pkt) == 0) {
+                av_packet_rescale_ts(pkt, m_pRecCodecCtx->time_base, m_pRecVideoStream->time_base);
+                pkt->stream_index = m_pRecVideoStream->index;
+                av_interleaved_write_frame(m_pRecFmtCtx, pkt);
+                av_packet_unref(pkt);
+            }
+            av_packet_free(&pkt);
+        }
+        if (m_pRecSwsCtx) {
+            av_write_trailer(m_pRecFmtCtx);
+        }
     }
     if (m_pRecSwsCtx) {
         sws_freeContext(m_pRecSwsCtx);
@@ -585,7 +743,7 @@ void MasterVideoWidget::stopNativeRecording() {
         avcodec_free_context(&m_pRecCodecCtx);
     }
     if (m_pRecFmtCtx) {
-        if (!(m_pRecFmtCtx->oformat->flags & AVFMT_NOFILE) && m_pRecFmtCtx->pb) {
+        if (m_pRecFmtCtx->oformat && !(m_pRecFmtCtx->oformat->flags & AVFMT_NOFILE) && m_pRecFmtCtx->pb) {
             avio_closep(&m_pRecFmtCtx->pb);
         }
         avformat_free_context(m_pRecFmtCtx);
