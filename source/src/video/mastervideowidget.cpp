@@ -1087,26 +1087,26 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
         if (!m_pWifiCamReply) {
             return;
         }
-        m_mjpegBuffer.append(m_pWifiCamReply->readAll());
+        m_mjpegBuffer.append(m_camReply->readAll());
+while (true) {
+    int soi = m_mjpegBuffer.indexOf("\xFF\xD8");
+    if (soi < 0) {
+        m_mjpegBuffer.clear();
+        break;
+    }
+    int eoi = m_mjpegBuffer.indexOf("\xFF\xD9", soi + 2);
+    if (eoi < 0) {
+        if (soi > 0) m_mjpegBuffer.remove(0, soi);
+        break; // wait for rest of JPEG frame
+    }
+    QByteArray jpegData = m_mjpegBuffer.mid(soi, (eoi + 2) - soi);
+    m_mjpegBuffer.remove(0, eoi + 2);
 
-        static const QByteArray soi("\xFF\xD8", 2);
-        static const QByteArray eoi("\xFF\xD9", 2);
-
-        int lastEnd = m_mjpegBuffer.lastIndexOf(eoi);
-        if (lastEnd >= 2) {
-            int lastStart = m_mjpegBuffer.lastIndexOf(soi, lastEnd - 2);
-            if (lastStart >= 0) {
-                const QByteArray latestJpeg = m_mjpegBuffer.mid(lastStart, (lastEnd - lastStart) + 2);
-                m_mjpegBuffer.remove(0, lastEnd + 2);
-
-                QImage frame;
-                if (frame.loadFromData(latestJpeg, "JPEG")) {
-                    m_wifiCamError.clear();
-                    QMutexLocker locker(&m_cameraMutex);
-                    m_latestCameraFrame = frame;
-                }
-            }
-        }
+    QImage frame;
+    if (frame.loadFromData(jpegData, "JPEG")) {
+        // Store frame for OpenGL texture upload
+    }
+}
 
         if (m_mjpegBuffer.size() > 1024 * 1024) {
             int keepFrom = m_mjpegBuffer.lastIndexOf(soi);
