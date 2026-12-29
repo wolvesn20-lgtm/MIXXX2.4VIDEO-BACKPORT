@@ -54,40 +54,37 @@ enum class OverlayAnim {
     BeatSync4 = 6
 };
 
-struct SocialProfile {
-    QString platformId;
-    QString displayName;
-    QString handle;
-    QString subtitle;
-    QColor brandColor;
-};
+    struct SocialProfile {
+        QString id;
+        QString displayName;
+        QString badgeCode;
+        QString handle;
+        QString subtitle;
+        QColor brandColor;
+    };
 
-struct OverlayState {
-    // OTA Social Lower-Third
-    bool socialVisible{false};
-    bool promoLoopActive{false};
-    int activeSocialIndex{0};
-    int cycleIntervalSec{8};
-    QList<SocialProfile> profiles;
+    struct OverlayState {
+        QList<SocialProfile> profiles;
+        int activeSocialIndex = 0;
+        bool socialVisible = false;
+        bool promoLoopActive = false;
+        OverlayAnim animMode = OverlayAnim::SlideLeft;
+        OverlayAnim latchedAnim = OverlayAnim::SlideLeft;
+        int cycleIntervalSec = 12;
+        bool randomColorMode = false;
+        QColor currentDynamicColor = QColor(232, 93, 4);
+        qint64 animStartMs = 0;
+        QString fontFamily = QStringLiteral("Arial");
+        int fontSize = 24;
+        float socialScale = 1.0f;
+        QPointF socialPos = QPointF(0.05, 0.78);
 
-    QString fontFamily{QStringLiteral("Arial Black")};
-    int fontSize{26};
-    QPointF socialNormPos{QPointF(0.04, 0.80)};
-    float socialScale{1.0f};
-
-    OverlayAnim animMode{OverlayAnim::RandomEachTrigger};
-    OverlayAnim latchedAnim{OverlayAnim::SlideLeft};
-    bool randomColorMode{false};
-    QColor latchedColor{QColor(0, 210, 255)};
-    qint64 triggerMs{0};
-
-    // Corner Logo / Watermark
-    bool logoVisible{false};
-    QImage logoImage;
-    QString logoPath;
-    QPointF logoNormPos{QPointF(0.82, 0.05)};
-    float logoScale{1.0f};
-};
+        QString logoPath;
+        QImage logoImage;
+        bool logoVisible = false;
+        float logoScale = 1.0f;
+        QPointF logoPos = QPointF(0.84, 0.05);
+    };
 
 class ProjectorWindow : public QWidget {
     Q_OBJECT
