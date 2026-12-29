@@ -2115,7 +2115,8 @@ void MasterVideoWidget::renderRgbSplashLayer(QPainter& painter, const QRect& tar
     painter.save();
     painter.fillRect(targetRect, QColor(5, 5, 10, 195));
 
-    const qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - m_rgbSplashTriggerMs;
+    const qint64 rawElapsed = QDateTime::currentMSecsSinceEpoch() - m_rgbSplashTriggerMs;
+const qint64 elapsed = rawElapsed % 2200;
 
     if (m_rgbSplashAnimMode == 1) {
         double t = qBound(0.0, elapsed / 450.0, 1.0);
