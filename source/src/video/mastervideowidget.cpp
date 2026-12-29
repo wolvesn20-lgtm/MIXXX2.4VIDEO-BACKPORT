@@ -127,7 +127,7 @@ class CameraFrameSurface : public QAbstractVideoSurface {
         return {};
     }
 
-    bool present(const QVideoFrame& frame) override {
+        bool present(const QVideoFrame& frame) override {
         if (!frame.isValid() || !m_onFrame) {
             return false;
         }
@@ -143,13 +143,13 @@ class CameraFrameSurface : public QAbstractVideoSurface {
             return false;
         }
         QImage::Format imgFmt = QVideoFrame::imageFormatFromPixelFormat(copy.pixelFormat());
-        QImage img;
+        QImage mappedImg;
         if (imgFmt != QImage::Format_Invalid) {
-            img = QImage(copy.bits(), copy.width(), copy.height(), copy.bytesPerLine(), imgFmt).copy();
+            mappedImg = QImage(copy.bits(), copy.width(), copy.height(), copy.bytesPerLine(), imgFmt).copy();
         }
         copy.unmap();
-        if (!img.isNull()) {
-            m_onFrame(img);
+        if (!mappedImg.isNull()) {
+            m_onFrame(mappedImg);
         }
         return true;
     }
