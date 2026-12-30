@@ -214,8 +214,8 @@ jobs:
           tar -xf sdk.tar.xz
           mv MacOSX10.13.sdk "$GITHUB_WORKSPACE/MacOSX10.13.sdk"
 
-      - name: Check dependency symbols against the macOS 10.13 SDK
-        run: python3 "$SCRIPTS_DIR/check_sdk_symbols.py" --sdk "$GITHUB_WORKSPACE/MacOSX10.13.sdk" "$GITHUB_WORKSPACE/deps-1013/x64-osx-min1013-release/lib"
+            - name: Check dependency symbols against the macOS 10.13 SDK
+         run: python3 "$SCRIPTS_DIR/check_sdk_symbols.py" --sdk "$GITHUB_WORKSPACE/MacOSX10.13.sdk" "$GITHUB_WORKSPACE/deps-1013/x64-osx-min1013-release/lib"
 
       - name: Remove Test-Only moc Source from Mixxx Library
         run: |
@@ -261,17 +261,22 @@ jobs:
           brew unlink openssl@1.1 || true
           if [ -L "/usr/local/bin/openssl" ] && readlink "/usr/local/bin/openssl" | grep -q "openssl@1.1"; then rm -f "/usr/local/bin/openssl"; fi
 
-      - name: Install Remaining Core Mixxx Dependencies
+            - name: Install Remaining Core Mixxx Dependencies
         run: |
           set -euo pipefail
           brew install boost cpp-gsl
 
-      - name: Install macdeployqt via Homebrew
-        run: |
-          set -euo pipefail
-          brew install qt@5 || true
-          QTBIN="/usr/local/opt/qt@5/bin"
-          if [ -x "$QTBIN/macdeployqt" ]; then echo "$QTBIN" >> "$GITHUB_PATH"; fi
+      - name: Set Up Qt5 Environment
+        uses: jurplel/install-qt-action@v4
+        env:
+          PIP_BREAK_SYSTEM_PACKAGES: "1"
+        with:
+          version: "5.15.2"
+          host: "mac"
+          target: "desktop"
+          dir: "${{ github.workspace }}/qt"
+          setup-python: true
+          cache: true
 
       - name: Set Up Qt5 Environment
         uses: jurplel/install-qt-action@v4
@@ -383,13 +388,13 @@ jobs:
           </plist>
           PLIST
 
-       mkdir -p "${APP}/Contents/Resources/skins/Phoenix/images"
-       for ext in svg png; do
-       for f in "${WORKSPACE}/source_repo/res/skins/Phoenix/images/"*."${ext}"; do
-       if [ -f "$f" ]; then cp "$f" "${APP}/Contents/Resources/skins/Phoenix/images/"; fi
-       done
-       done
-
+                 mkdir -p "${APP}/Contents/Resources/skins/Phoenix/images"
+          for ext in svg png; do
+            for f in "${WORKSPACE}/source_repo/res/skins/Phoenix/images/"*."${ext}"; do
+              if [ -f "$f" ]; then cp "$f" "${APP}/Contents/Resources/skins/Phoenix/images/"; fi
+            done
+          done
+          echo "MXXX_APP_PATH=${APP}" >> "$GITHUB_ENV"
 
       - name: Bundle Qt frameworks with macdeployqt
         run: |
