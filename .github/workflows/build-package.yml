@@ -245,7 +245,7 @@ jobs:
                   target.write_text(text)
           PY
 
-      - name: Install Compatible CMake
+            - name: Install Compatible CMake
         run: |
           set -euo pipefail
           brew uninstall --ignore-dependencies cmake || true
@@ -261,7 +261,7 @@ jobs:
           brew unlink openssl@1.1 || true
           if [ -L "/usr/local/bin/openssl" ] && readlink "/usr/local/bin/openssl" | grep -q "openssl@1.1"; then rm -f "/usr/local/bin/openssl"; fi
 
-            - name: Install Remaining Core Mixxx Dependencies
+      - name: Install Remaining Core Mixxx Dependencies
         run: |
           set -euo pipefail
           brew install boost cpp-gsl
@@ -277,18 +277,7 @@ jobs:
           dir: "${{ github.workspace }}/qt"
           setup-python: true
           cache: true
-
-      - name: Set Up Qt5 Environment
-        uses: jurplel/install-qt-action@v4
-        env:
-          PIP_BREAK_SYSTEM_PACKAGES: "1"
-        with:
-          version: "5.15.2"
-          host: "mac"
-          target: "desktop"
-          dir: "${{ github.workspace }}/qt"
-          setup-python: true
-
+          
       - name: Build Qt5Keychain
         run: |
           set -euo pipefail
