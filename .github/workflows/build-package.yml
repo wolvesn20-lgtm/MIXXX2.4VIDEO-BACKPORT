@@ -245,7 +245,7 @@ jobs:
                   target.write_text(text)
           PY
 
-            - name: Install Compatible CMake
+      - name: Install Compatible CMake
         run: |
           set -euo pipefail
           brew uninstall --ignore-dependencies cmake || true
