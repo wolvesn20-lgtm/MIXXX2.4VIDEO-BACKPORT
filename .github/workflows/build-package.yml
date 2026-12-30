@@ -198,7 +198,7 @@ jobs:
           path: ${{ github.workspace }}/MacOSX10.13.sdk
           key: macosx-1013-sdk-v1
 
-      - name: Download macOS 10.13 SDK
+            - name: Download macOS 10.13 SDK
         if: steps.sdk-cache.outputs.cache-hit != 'true'
         env:
           SDK_1013_URL: ${{ vars.SDK_1013_URL }}
@@ -214,8 +214,8 @@ jobs:
           tar -xf sdk.tar.xz
           mv MacOSX10.13.sdk "$GITHUB_WORKSPACE/MacOSX10.13.sdk"
 
-            - name: Check dependency symbols against the macOS 10.13 SDK
-         run: python3 "$SCRIPTS_DIR/check_sdk_symbols.py" --sdk "$GITHUB_WORKSPACE/MacOSX10.13.sdk" "$GITHUB_WORKSPACE/deps-1013/x64-osx-min1013-release/lib"
+      - name: Check dependency symbols against the macOS 10.13 SDK
+        run: python3 "$SCRIPTS_DIR/check_sdk_symbols.py" --sdk "$GITHUB_WORKSPACE/MacOSX10.13.sdk" "$GITHUB_WORKSPACE/deps-1013/x64-osx-min1013-release/lib"
 
       - name: Remove Test-Only moc Source from Mixxx Library
         run: |
