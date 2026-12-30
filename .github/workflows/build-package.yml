@@ -383,7 +383,7 @@ jobs:
           </plist>
           PLIST
 
-          mkdir -p "${APP}/Contents/Resources/skins/Phoenix/images"
+       mkdir -p "${APP}/Contents/Resources/skins/Phoenix/images"
        for ext in svg png; do
        for f in "${WORKSPACE}/source_repo/res/skins/Phoenix/images/"*."${ext}"; do
        if [ -f "$f" ]; then cp "$f" "${APP}/Contents/Resources/skins/Phoenix/images/"; fi
