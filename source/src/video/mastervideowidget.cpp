@@ -937,13 +937,13 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
 
     QNetworkRequest req{url};
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
-    req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setRawHeader("User-Agent", "Mozilla/5.0");
 
     m_pWifiCamReply = m_pNetManager->get(req);
     m_pWifiCamReply->setReadBufferSize(512 * 1024);
 
-    connect(m_pWifiCamReply, QOverload<QNetworkReply::NetworkError>::of(&QNetworkReply::error),
+    connect(m_pWifiCamReply, &QNetworkReply::errorOccurred,
             this, [this](QNetworkReply::NetworkError) {
                 if (m_pWifiCamReply) {
                     m_wifiCamError = m_pWifiCamReply->errorString();
@@ -954,29 +954,39 @@ void MasterVideoWidget::startWifiCamera(const QString& streamUrl) {
         if (!m_pWifiCamReply) {
             return;
         }
-        m_mjpegBuffer.append(m_camReply->readAll());
-while (true) {
-    int soi = m_mjpegBuffer.indexOf("\xFF\xD8");
-    if (soi < 0) {
-        m_mjpegBuffer.clear();
-        break;
-    }
-    int eoi = m_mjpegBuffer.indexOf("\xFF\xD9", soi + 2);
-    if (eoi < 0) {
-        if (soi > 0) m_mjpegBuffer.remove(0, soi);
-        break; // wait for rest of JPEG frame
-    }
-    QByteArray jpegData = m_mjpegBuffer.mid(soi, (eoi + 2) - soi);
-    m_mjpegBuffer.remove(0, eoi + 2);
+        m_mjpegBuffer.append(m_pWifiCamReply->readAll());
 
-    QImage frame;
-    if (frame.loadFromData(jpegData, "JPEG")) {
-        // Store frame for OpenGL texture upload
-    }
-}
+        const QByteArray soiMarker("\xFF\xD8", 2);
+        const QByteArray eoiMarker("\xFF\xD9", 2);
+
+        // Skip stale queued frames and keep only the newest complete JPEG
+        QByteArray latestJpeg;
+        while (true) {
+            int soi = m_mjpegBuffer.indexOf(soiMarker);
+            if (soi < 0) {
+                m_mjpegBuffer.clear();
+                break;
+            }
+            int eoi = m_mjpegBuffer.indexOf(eoiMarker, soi + 2);
+            if (eoi < 0) {
+                if (soi > 0) {
+                    m_mjpegBuffer.remove(0, soi);
+                }
+                break;
+            }
+            latestJpeg = m_mjpegBuffer.mid(soi, (eoi + 2) - soi);
+            m_mjpegBuffer.remove(0, eoi + 2);
+        }
+
+        if (!latestJpeg.isEmpty()) {
+            QImage frame;
+            if (frame.loadFromData(latestJpeg, "JPEG")) {
+                // <-- REPLACE THIS WITH YOUR FRAME ASSIGNMENT FROM startUsbCamera (e.g. m_cameraFrame = frame;)
+            }
+        }
 
         if (m_mjpegBuffer.size() > 1024 * 1024) {
-            int keepFrom = m_mjpegBuffer.lastIndexOf(soi);
+            int keepFrom = m_mjpegBuffer.lastIndexOf(soiMarker);
             if (keepFrom > 0) {
                 m_mjpegBuffer.remove(0, keepFrom);
             } else {
