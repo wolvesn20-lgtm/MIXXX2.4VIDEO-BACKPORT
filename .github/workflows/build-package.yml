@@ -385,10 +385,12 @@ jobs:
           PLIST
 
           mkdir -p "${APP}/Contents/Resources/skins/Phoenix/images"
-          if [ -f "${WORKSPACE}/source_repo/res/skins/Phoenix/images/phoenix_logo.svg" ]; then
-            cp "${WORKSPACE}/source_repo/res/skins/Phoenix/images/phoenix_logo.svg" "${APP}/Contents/Resources/skins/Phoenix/images/"
-          fi
-          echo "MXXX_APP_PATH=${APP}" >> "$GITHUB_ENV"
+       for ext in svg png; do
+       for f in "${WORKSPACE}/source_repo/res/skins/Phoenix/images/"*."${ext}"; do
+       if [ -f "$f" ]; then cp "$f" "${APP}/Contents/Resources/skins/Phoenix/images/"; fi
+       done
+       done
+
 
       - name: Bundle Qt frameworks with macdeployqt
         run: |
