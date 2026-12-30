@@ -264,8 +264,7 @@ jobs:
       - name: Install Remaining Core Mixxx Dependencies
         run: |
           set -euo pipefail
-          brew update
-          brew install googletest google-benchmark boost cpp-gsl pkg-config
+          brew install boost cpp-gsl
 
       - name: Install macdeployqt via Homebrew
         run: |
