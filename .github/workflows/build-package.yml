@@ -264,7 +264,7 @@ jobs:
       - name: Install Remaining Core Mixxx Dependencies
         run: |
           set -euo pipefail
-          brew install boost cpp-gsl
+          brew install boost cpp-gsl googletest
 
       - name: Set Up Qt5 Environment
         uses: jurplel/install-qt-action@v4
