@@ -997,3 +997,223 @@ void MasterVideoWidget::setupUniqueButtonContextMenus() {
 
     bindRightClick(m_pBtnRec, [this, menuStyle](const QPoint& globalPos) {
         QMenu menu(this);
+    auto* nameEdit = new QLineEdit(
+            QStringLiteral("PhoenixVJ_%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"))),
+            &dlg);
+    form->addRow(tr("File Name:"), nameEdit);
+
+    auto* resCombo = new QComboBox(&dlg);
+    resCombo->addItem(QStringLiteral("1280x720 (HD)"), 720);
+    resCombo->addItem(QStringLiteral("1920x1080 (Full HD)"), 1080);
+    resCombo->setCurrentIndex(m_recWidth == 1920 ? 1 : 0);
+    form->addRow(tr("Resolution:"), resCombo);
+
+    auto* dirRow = new QHBoxLayout();
+    auto* dirEdit = new QLineEdit(m_recSaveDir, &dlg);
+    auto* browseBtn = new QPushButton(tr("Browse..."), &dlg);
+    connect(browseBtn, &QPushButton::clicked, &dlg, [&]() {
+        QString d = QFileDialog::getExistingDirectory(&dlg, tr("Select Output Folder"), dirEdit->text());
+        if (!d.isEmpty()) dirEdit->setText(d);
+    });
+    dirRow->addWidget(dirEdit);
+    dirRow->addWidget(browseBtn);
+    form->addRow(tr("Save Folder:"), dirRow);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+
+    if (dlg.exec() != QDialog::Accepted) {
+        return false;
+    }
+
+    m_recFileName = nameEdit->text().trimmed();
+    m_recSaveDir = dirEdit->text().trimmed();
+    if (resCombo->currentData().toInt() == 1080) {
+        m_recWidth = 1920;
+        m_recHeight = 1080;
+    } else {
+        m_recWidth = 1280;
+        m_recHeight = 720;
+    }
+    return true;
+}
+
+void MasterVideoWidget::startUsbCamera(int deviceIndex) {
+    stopCameraDevice();
+    m_cameraSource = deviceIndex + 1;
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->setAndConfirm(static_cast<double>(m_cameraSource));
+    }
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    const QList<QCameraInfo> cameras = QCameraInfo::availableCameras();
+    if (cameras.isEmpty()) {
+        m_cameraSource = 0;
+        return;
+    }
+    const int idx = qBound(0, deviceIndex, cameras.size() - 1);
+    m_pUsbCamera = new QCamera(cameras[idx], this);
+
+    auto* surface = new CameraFrameSurface([this](const QImage& frame) {
+        QMutexLocker locker(&m_cameraMutex);
+        m_latestCameraFrame = frame;
+    }, m_pUsbCamera);
+    m_pUsbCamera->setViewfinder(surface);
+
+    QCameraViewfinderSettings bestSettings;
+    int bestDiff = 999999;
+    bool bestIsRgb = false;
+    const QList<QCameraViewfinderSettings> supported = m_pUsbCamera->supportedViewfinderSettings();
+    for (const auto& s : supported) {
+        const QSize res = s.resolution();
+        if (res.isEmpty()) {
+            continue;
+        }
+        const int diff = std::abs(res.width() - 640);
+        const bool isRgb = (s.pixelFormat() == QVideoFrame::Format_ARGB32 ||
+                s.pixelFormat() == QVideoFrame::Format_RGB32 ||
+                s.pixelFormat() == QVideoFrame::Format_BGRA32);
+        if (diff < bestDiff || (diff == bestDiff && isRgb && !bestIsRgb)) {
+            bestDiff = diff;
+            bestIsRgb = isRgb;
+            bestSettings = s;
+        }
+    }
+    if (!bestSettings.resolution().isEmpty()) {
+        m_pUsbCamera->setViewfinderSettings(bestSettings);
+    }
+
+    m_pUsbCamera->start();
+#endif
+}
+
+void MasterVideoWidget::startWifiCamera(const QString& streamUrl, bool tryAltPath) {
+    stopCameraDevice();
+    m_wifiCamUrl = streamUrl;
+    m_wifiTriedAltPath = tryAltPath;
+    m_wifiCamError.clear();
+    m_cameraSource = 3;
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->setAndConfirm(3.0);
+    }
+
+    if (!m_pNetManager) {
+        m_pNetManager = new QNetworkAccessManager(this);
+    }
+    m_mjpegBuffer.clear();
+
+    QUrl url = QUrl::fromUserInput(streamUrl);
+    if (url.path().isEmpty() || url.path() == QStringLiteral("/")) {
+        url.setPath(tryAltPath ? QStringLiteral("/mjpeg") : QStringLiteral("/video"));
+    }
+
+    QNetworkRequest req{url};
+    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setRawHeader("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_13_6)");
+    req.setRawHeader("Accept", "multipart/x-mixed-replace, image/jpeg, */*");
+    req.setRawHeader("Connection", "keep-alive");
+
+    m_pWifiCamReply = m_pNetManager->get(req);
+    m_pWifiCamReply->setReadBufferSize(512 * 1024);
+
+    connect(m_pWifiCamReply, QOverload<QNetworkReply::NetworkError>::of(&QNetworkReply::error),
+            this, [this, streamUrl, tryAltPath](QNetworkReply::NetworkError) {
+                if (!m_pWifiCamReply) return;
+                const int status = m_pWifiCamReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                const QString errStr = m_pWifiCamReply->errorString();
+                if ((status == 403 || status == 404) && !tryAltPath) {
+                    QTimer::singleShot(50, this, [this, streamUrl]() {
+                        startWifiCamera(streamUrl, true);
+                    });
+                    return;
+                }
+                if (status == 403) {
+                    m_wifiCamError = QStringLiteral("%1 (Check app Password/Auth or try :8080/video)").arg(errStr);
+                } else {
+                    m_wifiCamError = errStr;
+                }
+            });
+
+    connect(m_pWifiCamReply, &QNetworkReply::readyRead, this, [this]() {
+        if (!m_pWifiCamReply) {
+            return;
+        }
+        m_mjpegBuffer.append(m_pWifiCamReply->readAll());
+
+        const QByteArray soiMarker("\xFF\xD8", 2);
+        const QByteArray eoiMarker("\xFF\xD9", 2);
+
+        QByteArray latestJpeg;
+        while (true) {
+            int soi = m_mjpegBuffer.indexOf(soiMarker);
+            if (soi < 0) {
+                m_mjpegBuffer.clear();
+                break;
+            }
+            int eoi = m_mjpegBuffer.indexOf(eoiMarker, soi + 2);
+            if (eoi < 0) {
+                if (soi > 0) {
+                    m_mjpegBuffer.remove(0, soi);
+                }
+                break;
+            }
+            latestJpeg = m_mjpegBuffer.mid(soi, (eoi + 2) - soi);
+            m_mjpegBuffer.remove(0, eoi + 2);
+        }
+
+        if (!latestJpeg.isEmpty()) {
+            QImage frame;
+            if (frame.loadFromData(latestJpeg, "JPEG")) {
+                QMutexLocker locker(&m_cameraMutex);
+                m_latestCameraFrame = frame;
+                m_wifiCamError.clear();
+            }
+        }
+
+        if (m_mjpegBuffer.size() > 1024 * 1024) {
+            int keepFrom = m_mjpegBuffer.lastIndexOf(soiMarker);
+            if (keepFrom > 0) {
+                m_mjpegBuffer.remove(0, keepFrom);
+            } else {
+                m_mjpegBuffer.clear();
+            }
+        }
+    });
+}
+
+void MasterVideoWidget::stopCameraDevice() {
+    m_cameraSource = 0;
+    m_wifiCamError.clear();
+    if (m_pCameraSourceControl) {
+        m_pCameraSourceControl->setAndConfirm(0.0);
+    }
+    if (m_pUsbCaptureTimer) {
+        m_pUsbCaptureTimer->stop();
+        delete m_pUsbCaptureTimer;
+        m_pUsbCaptureTimer = nullptr;
+    }
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    if (m_pUsbImageCapture) {
+        delete m_pUsbImageCapture;
+        m_pUsbImageCapture = nullptr;
+    }
+#endif
+    if (m_pUsbCamera) {
+        m_pUsbCamera->stop();
+        delete m_pUsbCamera;
+        m_pUsbCamera = nullptr;
+    }
+    if (m_pWifiCamReply) {
+        m_pWifiCamReply->abort();
+        m_pWifiCamReply->deleteLater();
+        m_pWifiCamReply = nullptr;
+    }
+    m_mjpegBuffer.clear();
+    {
+        QMutexLocker locker(&m_cameraMutex);
+        m_latestCameraFrame = QImage();
+    }
+}
