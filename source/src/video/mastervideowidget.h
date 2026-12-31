@@ -4,6 +4,7 @@
 #include <QColor>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QDateTime>
 #include <QEvent>
 #include <QFont>
 #include <QImage>
@@ -19,12 +20,15 @@
 #include <QPointF>
 #include <QProcess>
 #include <QPushButton>
+#include <QQueue>
 #include <QRect>
 #include <QResizeEvent>
 #include <QSizeF>
 #include <QString>
 #include <QStringList>
+#include <QThread>
 #include <QTimer>
+#include <QWaitCondition>
 #include <QWidget>
 #include <QtMultimedia/QCamera>
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -33,7 +37,6 @@
 
 #include "control/controlobject.h"
 #include "control/controlproxy.h"
-
 
 struct AVFormatContext;
 struct AVCodecContext;
@@ -54,37 +57,95 @@ enum class OverlayAnim {
     BeatSync4 = 6
 };
 
-    struct SocialProfile {
-        QString id;
-        QString displayName;
-        QString badgeCode;
-        QString handle;
-        QString subtitle;
-        QColor brandColor;
+struct SocialProfile {
+    QString id;
+    QString displayName;
+    QString badgeCode;
+    QString handle;
+    QString subtitle;
+    QColor brandColor;
+};
+
+struct OverlayState {
+    QList<SocialProfile> profiles;
+    int activeSocialIndex = 0;
+    bool socialVisible = false;
+    bool promoLoopActive = false;
+    OverlayAnim animMode = OverlayAnim::SlideLeft;
+    OverlayAnim latchedAnim = OverlayAnim::SlideLeft;
+    int cycleIntervalSec = 12;
+    bool randomColorMode = false;
+    bool multiColorBlendMode = true;
+    QColor currentDynamicColor = QColor(232, 93, 4);
+    QColor blendColorA = QColor(232, 93, 4);
+    QColor blendColorB = QColor(131, 56, 236);
+    QColor blendColorC = QColor(0, 210, 255);
+    qint64 animStartMs = 0;
+    QString fontFamily = QStringLiteral("Arial");
+    int fontSize = 24;
+    float socialScale = 1.0f;
+    QPointF socialPos = QPointF(0.05, 0.78);
+
+    QString logoPath;
+    QImage logoImage;
+    bool logoVisible = false;
+    float logoScale = 1.0f;
+    QPointF logoPos = QPointF(0.84, 0.05);
+};
+
+// --- Background MP4 Recording Worker (Zero GUI Lag + 1x Wall-Clock PTS + Audio) ---
+class NativeVideoRecorderWorker : public QThread {
+    Q_OBJECT
+  public:
+    explicit NativeVideoRecorderWorker(QObject* parent = nullptr);
+    ~NativeVideoRecorderWorker() override;
+
+    bool startRecording(const QString& outputPath, int width, int height, int audioBitrateKbps, int sampleRate = 44100);
+    void enqueueVideoFrame(const QImage& frame, qint64 ptsMs);
+    void enqueueAudioSamples(const float* interleavedStereo, int numFrames, int sampleRate);
+    void stopRecording();
+    bool isRecording() const;
+
+  protected:
+    void run() override;
+
+  private:
+    struct QueuedVideoFrame {
+        QImage image;
+        qint64 ptsMs{0};
     };
 
-    struct OverlayState {
-        QList<SocialProfile> profiles;
-        int activeSocialIndex = 0;
-        bool socialVisible = false;
-        bool promoLoopActive = false;
-        OverlayAnim animMode = OverlayAnim::SlideLeft;
-        OverlayAnim latchedAnim = OverlayAnim::SlideLeft;
-        int cycleIntervalSec = 12;
-        bool randomColorMode = false;
-        QColor currentDynamicColor = QColor(232, 93, 4);
-        qint64 animStartMs = 0;
-        QString fontFamily = QStringLiteral("Arial");
-        int fontSize = 24;
-        float socialScale = 1.0f;
-        QPointF socialPos = QPointF(0.05, 0.78);
-
-        QString logoPath;
-        QImage logoImage;
-        bool logoVisible = false;
-        float logoScale = 1.0f;
-        QPointF logoPos = QPointF(0.84, 0.05);
+    struct QueuedAudioChunk {
+        QByteArray pcmFloat;
+        int numFrames{0};
+        int sampleRate{44100};
     };
+
+    void cleanupLibav();
+    void encodeVideoFrameInternal(const QueuedVideoFrame& item);
+    void encodeAudioChunkInternal(const QueuedAudioChunk& chunk);
+
+    mutable QMutex m_queueMutex;
+    QWaitCondition m_queueCond;
+    QQueue<QueuedVideoFrame> m_videoQueue;
+    QQueue<QueuedAudioChunk> m_audioQueue;
+    bool m_running{false};
+    bool m_stopRequested{false};
+
+    AVFormatContext* m_pFmtCtx{nullptr};
+    AVCodecContext* m_pVideoCodecCtx{nullptr};
+    AVStream* m_pVideoStream{nullptr};
+    AVFrame* m_pYuvFrame{nullptr};
+    SwsContext* m_pSwsCtx{nullptr};
+    int64_t m_lastVideoPtsMs{-1};
+
+    AVCodecContext* m_pAudioCodecCtx{nullptr};
+    AVStream* m_pAudioStream{nullptr};
+    AVFrame* m_pAudioFrame{nullptr};
+    QByteArray m_audioAccumulator;
+    int64_t m_audioSamplesWritten{0};
+    int m_targetSampleRate{44100};
+};
 
 class ProjectorWindow : public QWidget {
     Q_OBJECT
@@ -126,6 +187,9 @@ class MasterVideoWidget : public QWidget {
     explicit MasterVideoWidget(QWidget* parent = nullptr);
     ~MasterVideoWidget() override;
 
+    // Static audio tap called from Mixxx EngineMaster audio callback
+    static void pushMasterAudioSamples(const float* interleavedStereo, int numFrames, int sampleRate);
+
     void renderComposite(QPainter& painter, const QRect& targetRect, bool isProjectorOutput = false);
 
   public slots:
@@ -135,9 +199,10 @@ class MasterVideoWidget : public QWidget {
     void editSplashText();
     void editLowerThirdText();
     void startUsbCamera(int deviceIndex);
-    void startWifiCamera(const QString& streamUrl);
+    void startWifiCamera(const QString& streamUrl, bool tryAltPath = false);
     void stopCameraDevice();
     void openOverlayManagerDialog();
+    void openCountdownSetupDialog();
 
   private slots:
     void onPromoLoopTimeout();
@@ -159,15 +224,17 @@ class MasterVideoWidget : public QWidget {
     void syncToolbarStates();
     void updateToolbarGeometry();
     void drawCentered(QPainter& painter, const QRect& targetRect, const QImage& img, double opacity);
+    void drawDynamicBorder(QPainter& painter, const QRect& borderRect, int styleMode, double scale, bool isFullScreenWiden);
     void renderCameraLayer(QPainter& painter, const QRect& targetRect);
-    void renderOverlayLayer(QPainter& painter, const QRect& targetRect);
+    void renderOverlayLayer(QPainter& painter, const QRect& bounds, const QRect& targetRect);
     void renderLowerThirdLayer(QPainter& painter, const QRect& targetRect);
     void renderRgbSplashLayer(QPainter& painter, const QRect& targetRect);
+    void renderCountdownLayer(QPainter& painter, const QRect& targetRect);
     void renderRecBadge(QPainter& painter, const QRect& targetRect);
 
-    // --- Built-in Libav MP4 Recorder (No External FFmpeg Binary Required) ---
+    // --- Built-in Libav MP4 Recorder (Background Thread) ---
     bool startNativeRecording(const QString& outputPath, int width, int height);
-    void writeNativeRecordingFrame(const QImage& rgbaImage);
+    void writeNativeRecordingFrame(const QImage& rgbaImage, qint64 ptsMs);
     void stopNativeRecording();
 
     mutable QMutex m_cameraMutex;
@@ -180,7 +247,7 @@ class MasterVideoWidget : public QWidget {
     void drawOtaSocialOverlays(QPainter& painter, const QRect& targetRect);
     bool showPreRecSetupDialog();
     QColor generateRandomVibrantColor() const;
-    QString formatSocialHandle(const QString& platformId, const QString& raw) const;
+    void cycleOtaBlendColors();
 
     ControlProxy* m_pCrossfader{nullptr};
     ControlProxy* m_pVol1{nullptr};
@@ -220,6 +287,7 @@ class MasterVideoWidget : public QWidget {
     // --- Camera State (0 = Off, 1 = USB/Built-in 1, 2 = USB 2, 3 = Wi-Fi Stream) ---
     int m_cameraSource{0};
     bool m_cameraPipMode{false};
+    int m_cameraBorderStyle{0}; // 0: Accent Solid, 1: Rainbow RGB, 2: Flaming Fire, 3: High Contrast Strobe
     QCamera* m_pUsbCamera{nullptr};
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     QCameraImageCapture* m_pUsbImageCapture{nullptr};
@@ -230,97 +298,13 @@ class MasterVideoWidget : public QWidget {
     QByteArray m_mjpegBuffer;
     QString m_wifiCamUrl{QStringLiteral("http://192.168.0")};
     QString m_wifiCamError;
+    bool m_wifiTriedAltPath{false};
     QImage m_latestCameraFrame;
 
-    // --- REC State (Native Libav MP4 Encoder & Pre-Rec Setup) ---
+    // --- REC State (Threaded Libav MP4 Encoder & Pre-Rec Setup) ---
     bool m_isRecording{false};
     qint64 m_recStartMs{0};
+    qint64 m_lastRecCaptureMs{0};
     QProcess* m_pFfmpegProcess{nullptr};
-    AVFormatContext* m_pRecFmtCtx{nullptr};
-    AVCodecContext* m_pRecCodecCtx{nullptr};
-    AVStream* m_pRecVideoStream{nullptr};
-    AVFrame* m_pRecYuvFrame{nullptr};
-    SwsContext* m_pRecSwsCtx{nullptr};
-    int64_t m_recFramePts{0};
+    NativeVideoRecorderWorker* m_pRecorderWorker{nullptr};
     QString m_recordingOutputPath;
-    QString m_recSaveDir;
-    QString m_recFileName;
-    int m_recWidth{1280};
-    int m_recHeight{720};
-    int m_recAudioBitrateKbps{192};
-
-    // --- Lower Third State & Styling ---
-    bool m_lowerThirdEnabled{false};
-    int m_lowerThirdStyle{0};
-    QString m_lowerThirdTitle{QStringLiteral("PHOENIX LIVE")};
-    QString m_lowerThirdSubtitle{QStringLiteral("The Night Wolves Worldwide")};
-    QString m_lowerThirdFontFamily{QStringLiteral("Arial Black")};
-    double m_lowerThirdScale{1.0};
-    QColor m_lowerThirdAccentColor{QColor(232, 93, 4)};
-
-    // --- Overlay & Splash Styling ---
-    bool m_overlayEnabled{false};
-    int m_overlayStyle{0};
-    QString m_overlayText{QStringLiteral("PHOENIX VJ")};
-    QString m_overlayFontFamily{QStringLiteral("Arial Black")};
-    double m_overlayScale{1.0};
-    QColor m_overlayColor{QColor(255, 165, 0)};
-    QPixmap m_overlayPixmap;
-
-    // --- OTA Social & Logo State ---
-    OverlayState m_otaOverlay;
-    QTimer* m_pPromoLoopTimer{nullptr};
-    int m_otaBeatCounter{0};
-    bool m_otaWasBeatActive{false};
-    QRect m_lastOtaSocialRect;
-    QRect m_lastOtaLogoRect;
-
-    // --- RGB LED Splash State & Cached Matrix ---
-    bool m_rgbSplashEnabled{false};
-    QString m_rgbSplashText{QStringLiteral("PHOENIX POWERED BY THE NIGHT WOLVES WORLD WIDE")};
-    QString m_rgbSplashFontFamily{QStringLiteral("Arial Black")};
-    double m_rgbSplashScale{1.0};
-    int m_rgbPhase{0};
-    int m_rgbSplashAnimMode{0}; // 0: Rainbow Matrix, 1: Pop-Up Bounce, 2: Beat Strobe, 3: Marquee Scroll
-    qint64 m_rgbSplashTriggerMs{0};
-    QPixmap m_cachedLedPixmap;
-    QString m_cachedLedText;
-    QSize m_cachedLedSize;
-    int m_cachedLedAnimMode{-1};
-
-    // --- Normalized Positioning (0.0 = top/left, 1.0 = bottom/right) ---
-    QPointF m_lowerThirdPos{QPointF(0.05, 0.80)};
-    QPointF m_overlayTextPos{QPointF(0.50, 0.15)};
-    QPointF m_cameraPipPos{QPointF(0.72, 0.05)};
-    QSizeF m_cameraPipSize{QSizeF(0.25, 0.25)};
-
-    QRect m_lastLowerThirdRect;
-    QRect m_lastOverlayTextRect;
-    QRect m_lastCameraPipRect;
-
-    enum class DragTarget { None, LowerThird, OverlayText, CameraPip, OtaSocial, OtaLogo };
-    DragTarget m_dragTarget{DragTarget::None};
-    QPointF m_dragOffset;
-
-    // --- Auto-Fade Animation State ---
-    bool m_toolbarPinned{false};
-    bool m_autoFadeActive{false};
-    double m_autoFadeStart{0.0};
-    double m_autoFadeTarget{0.0};
-    double m_autoFadeProgress{0.0};
-    int m_fadeDurationMs{1000};
-
-    // --- Quick-Access Pillar-Box Toolbars ---
-    QWidget* m_pLeftToolbar{nullptr};
-    QWidget* m_pRightToolbar{nullptr};
-    QPushButton* m_pBtnTransitionDropdown{nullptr};
-    QPushButton* m_pBtnFadeNow{nullptr};
-    QPushButton* m_pBtnRandomTrans{nullptr};
-    QPushButton* m_pBtnProjector{nullptr};
-    QPushButton* m_pBtnRec{nullptr};
-    QPushButton* m_pBtnCamDropdown{nullptr};
-    QPushButton* m_pBtnLowerThird{nullptr};
-    QPushButton* m_pBtnOverlay{nullptr};
-    QPushButton* m_pBtnRgbSplash{nullptr};
-    QPushButton* m_pBtnOtaSocial{nullptr};
-};
