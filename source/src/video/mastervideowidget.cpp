@@ -2771,3 +2771,8 @@ void MasterVideoWidget::saveOverlaySettings() {
     s.setValue(QStringLiteral("camera/borderStyle"), m_cameraBorderStyle);
 
     s.setValue(QStringLiteral("countdown/header"), m_countdownHeaderText);
+    s.setValue(QStringLiteral("countdown/finish"), m_countdownFinishText);
+    s.setValue(QStringLiteral("countdown/style"), m_countdownColorStyle);
+    s.setValue(QStringLiteral("countdown/scale"), m_countdownScale);
+    s.setValue(QStringLiteral("countdown/pos"), m_countdownPos);
+}
