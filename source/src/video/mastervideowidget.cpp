@@ -269,28 +269,57 @@ bool NativeVideoRecorderWorker::startRecording(
     if (!audioCodec) {
         audioCodec = avcodec_find_encoder(AV_CODEC_ID_MP2);
     }
-    if (audioCodec) {
-        m_pAudioStream = avformat_new_stream(m_pFmtCtx, nullptr);
+        if (audioCodec) {
+        m_pAudioStream = avformat_new_stream(m_pFormatCtx, audioCodec);
         if (m_pAudioStream) {
-            m_pAudioStream->id = 1;
+            m_pAudioStream->id = m_pFormatCtx->nb_streams - 1;
             m_pAudioCodecCtx = avcodec_alloc_context3(audioCodec);
             if (m_pAudioCodecCtx) {
-                m_pAudioCodecCtx->codec_id = audioCodec->id;
-                m_pAudioCodecCtx->bit_rate = qBound(96, audioBitrateKbps, 320) * 1000;
-                m_pAudioCodecCtx->sample_rate = m_targetSampleRate;
-                m_pAudioCodecCtx->channel_layout = AV_CH_LAYOUT_STEREO;
-                m_pAudioCodecCtx->channels = 2;
-                m_pAudioCodecCtx->sample_fmt = audioCodec->sample_fmts ? audioCodec->sample_fmts[0] : AV_SAMPLE_FMT_FLTP;
-                m_pAudioCodecCtx->time_base = AVRational{1, m_targetSampleRate};
+                m_pAudioCodecCtx->sample_rate = sampleRate;
+                av_channel_layout_default(&m_pAudioCodecCtx->ch_layout, 2);
+
+                const enum AVSampleFormat* sample_fmts = nullptr;
+                avcodec_get_supported_config(m_pAudioCodecCtx, audioCodec, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0,
+                                             reinterpret_cast<const void**>(&sample_fmts), nullptr);
+                m_pAudioCodecCtx->sample_fmt = sample_fmts ? sample_fmts[0] : AV_SAMPLE_FMT_FLTP;
+                m_pAudioCodecCtx->bit_rate = static_cast<int64_t>(audioBitrateKbps) * 1000;
+                m_pAudioCodecCtx->time_base = AVRational{1, sampleRate};
                 m_pAudioStream->time_base = m_pAudioCodecCtx->time_base;
 
-                if (m_pFmtCtx->oformat->flags & AVFMT_GLOBALHEADER) {
+                if (m_pFormatCtx->oformat->flags & AVFMT_GLOBALHEADER) {
                     m_pAudioCodecCtx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
                 }
 
                 if (avcodec_open2(m_pAudioCodecCtx, audioCodec, nullptr) >= 0 &&
                     avcodec_parameters_from_context(m_pAudioStream->codecpar, m_pAudioCodecCtx) >= 0) {
                     m_pAudioFrame = av_frame_alloc();
+                    if (m_pAudioFrame) {
+                        m_pAudioFrame->format = m_pAudioCodecCtx->sample_fmt;
+                        av_channel_layout_copy(&m_pAudioFrame->ch_layout, &m_pAudioCodecCtx->ch_layout);
+                        m_pAudioFrame->sample_rate = m_pAudioCodecCtx->sample_rate;
+                        m_pAudioFrame->nb_samples = m_pAudioCodecCtx->frame_size > 0 ? m_pAudioCodecCtx->frame_size : 1024;
+                        av_frame_get_buffer(m_pAudioFrame, 0);
+                    }
+                }
+            }
+        }
+    }
+
+    if (!(m_pFormatCtx->oformat->flags & AVFMT_NOFILE)) {
+        if (avio_open(&m_pFormatCtx->pb, outputPath.toUtf8().constData(), AVIO_FLAG_WRITE) < 0) {
+            stopNativeRecording();
+            return false;
+        }
+    }
+
+    if (avformat_write_header(m_pFormatCtx, nullptr) < 0) {
+        stopNativeRecording();
+        return false;
+    }
+
+    return true;
+}
+
 // ============================================================================
 // Toolbars, Camera, Context Menus & Pre-Rec Setup
 // ============================================================================
