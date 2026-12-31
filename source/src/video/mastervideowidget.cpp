@@ -2150,3 +2150,226 @@ void MasterVideoWidget::renderRgbSplashLayer(QPainter& painter, const QRect& tar
                 double ratio = static_cast<double>(boxW - 24) / fullTextW;
                 ledFont.setPixelSize(qMax(10, qRound(ledFont.pixelSize() * ratio)));
                 mp.setFont(ledFont);
+            }
+            mp.setPen(Qt::white);
+            mp.drawText(QRect(0, 0, renderW, boxH), Qt::AlignCenter, m_rgbSplashText);
+        }
+
+        QPixmap ledCanvas(renderW, boxH);
+        ledCanvas.fill(Qt::transparent);
+        {
+            QPainter lp(&ledCanvas);
+            lp.setRenderHint(QPainter::Antialiasing, true);
+
+            const int step = qMax(4, boxH / 18);
+            const int dotRadius = qMax(2, static_cast<int>(step * 0.42));
+
+            for (int y = step / 2; y < boxH; y += step) {
+                const double yNorm = static_cast<double>(y) / qMax(1, boxH);
+                for (int x = step / 2; x < renderW; x += step) {
+                    const bool isLit = (qAlpha(textMask.pixel(x, y)) > 128);
+                    if (!isLit) {
+                        lp.setPen(Qt::NoPen);
+                        lp.setBrush(QColor(22, 22, 30, 120));
+                        lp.drawEllipse(QPoint(x, y), dotRadius, dotRadius);
+                        continue;
+                    }
+
+                    QColor c;
+                    switch (m_rgbSplashColorVariant) {
+                    case 1: { // Flaming Fire (White-gold bottom -> Orange mid -> Deep crimson top)
+                        if (yNorm > 0.72) {
+                            c = lerpColor(QColor(255, 200, 30), QColor(255, 250, 190), (yNorm - 0.72) / 0.28);
+                        } else if (yNorm > 0.35) {
+                            c = lerpColor(QColor(245, 55, 10), QColor(255, 200, 30), (yNorm - 0.35) / 0.37);
+                        } else {
+                            c = lerpColor(QColor(150, 10, 5), QColor(245, 55, 10), yNorm / 0.35);
+                        }
+                        break;
+                    }
+                    case 2: // Neon Cyan / Electric Blue
+                        c = lerpColor(QColor(0, 140, 255), QColor(120, 255, 255), yNorm);
+                        break;
+                    case 3: // Electric Magenta / Purple
+                        c = lerpColor(QColor(170, 20, 255), QColor(255, 90, 210), yNorm);
+                        break;
+                    case 4: // Emerald / Acid Green
+                        c = lerpColor(QColor(10, 190, 80), QColor(170, 255, 60), yNorm);
+                        break;
+                    case 5: // Pure Ice White
+                        c = lerpColor(QColor(190, 220, 255), QColor(255, 255, 255), yNorm);
+                        break;
+                    default: { // 0: Rainbow RGB
+                        int hue = (x * 2 + y * 3) % 360;
+                        c = QColor::fromHsv(hue, 255, 255);
+                        break;
+                    }
+                    }
+
+                    lp.setPen(Qt::NoPen);
+                    lp.setBrush(QColor(c.red(), c.green(), c.blue(), 95));
+                    lp.drawEllipse(QPoint(x, y), dotRadius + 2, dotRadius + 2);
+                    lp.setBrush(c);
+                    lp.drawEllipse(QPoint(x, y), dotRadius, dotRadius);
+                }
+            }
+        }
+
+        m_cachedLedPixmap = ledCanvas;
+        m_cachedLedText = m_rgbSplashText;
+        m_cachedLedSize = targetBoxSize;
+        m_cachedLedAnimMode = m_rgbSplashAnimMode;
+        m_cachedLedColorVariant = m_rgbSplashColorVariant;
+    }
+
+    const bool onBeat = (m_pBeatActive1 && m_pBeatActive1->get() > 0.5) ||
+                        (m_pBeatActive2 && m_pBeatActive2->get() > 0.5);
+
+    double animScale = 1.0;
+    double animAlpha = 1.0;
+    if (m_rgbSplashAnimMode == 1) {
+        // Pop-Up Elastic Bounce
+        const double t = qMin(1.0, (rawElapsed % 1600) / 450.0);
+        animScale = (t < 1.0) ? (0.4 + 0.68 * std::sin(t * 1.85)) : 1.0;
+    } else if (m_rgbSplashAnimMode == 2) {
+        // Beat Strobe Flash
+        animAlpha = onBeat ? 1.0 : 0.45;
+        animScale = onBeat ? 1.04 : 0.98;
+    } else if (m_rgbSplashColorVariant == 1) {
+        // Subtle heat shimmer on Flaming Fire
+        animAlpha = 0.90 + 0.10 * std::sin(m_rgbPhase * 0.25);
+    }
+
+    QRect panelRect(
+            targetRect.center().x() - qRound((boxW * animScale) / 2.0),
+            targetRect.center().y() - qRound((boxH * animScale) / 2.0),
+            qRound(boxW * animScale),
+            qRound(boxH * animScale));
+
+    painter.save();
+    painter.setOpacity(animAlpha);
+
+    // Dark LED Matrix Housing
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(8, 10, 14, 220));
+    painter.drawRoundedRect(panelRect, 10, 10);
+
+    // Matching Border Accent
+    int borderStyle = 0;
+    if (m_rgbSplashColorVariant == 1) borderStyle = 1;
+    else if (m_rgbSplashColorVariant == 5) borderStyle = 2;
+    drawDynamicBorder(painter, panelRect, borderStyle, 0.75, false);
+
+    if (isMarquee) {
+        // Full Marquee Scroll: crosses entire string width cleanly before looping
+        const int stripW = m_cachedLedPixmap.width();
+        const int travelSpan = stripW + panelRect.width();
+        const int speedPxPerSec = qMax(140, panelRect.width() / 4);
+        const int offsetPx = static_cast<int>((rawElapsed * speedPxPerSec) / 1000) % qMax(1, travelSpan);
+        const int drawX = panelRect.right() - offsetPx;
+
+        painter.setClipRect(panelRect.adjusted(6, 4, -6, -4));
+        painter.drawPixmap(drawX, panelRect.y(), stripW, panelRect.height(), m_cachedLedPixmap);
+    } else {
+        painter.drawPixmap(panelRect, m_cachedLedPixmap);
+    }
+
+    painter.restore();
+}
+
+// ============================================================================
+// Event / Midnight Countdown Renderer (00:00:00 -> Custom Celebration Reveal)
+// ============================================================================
+
+void MasterVideoWidget::renderCountdownLayer(QPainter& painter, const QRect& targetRect) {
+    if (!m_countdownEnabled) {
+        m_lastCountdownRect = QRect();
+        return;
+    }
+
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    qint64 remainingMs = 0;
+    if (m_countdownUseClockTarget) {
+        remainingMs = m_countdownTargetDateTime.toMSecsSinceEpoch() - nowMs;
+    } else {
+        const qint64 endMs = m_countdownStartMs + (static_cast<qint64>(m_countdownDurationSec) * 1000);
+        remainingMs = endMs - nowMs;
+    }
+
+    // Auto-hide after celebration window passes
+    if (remainingMs < -(static_cast<qint64>(m_countdownCelebrationSec) * 1000)) {
+        m_countdownEnabled = false;
+        syncToolbarStates();
+        m_lastCountdownRect = QRect();
+        return;
+    }
+
+    const bool isCelebration = (remainingMs <= 0);
+    const bool isFinalTen = (!isCelebration && remainingMs <= 10500);
+    const bool onBeat = (m_pBeatActive1 && m_pBeatActive1->get() > 0.5) ||
+                        (m_pBeatActive2 && m_pBeatActive2->get() > 0.5);
+
+    const double baseScale = qMax(0.35, static_cast<double>(targetRect.height()) / 720.0) * m_countdownScale;
+    const double pulse = (isFinalTen || isCelebration) ? (onBeat ? 1.07 : 1.0) : 1.0;
+
+    const int cardW = qBound(220, qRound(targetRect.width() * (isCelebration ? 0.82 : 0.56) * m_countdownScale * pulse), qRound(targetRect.width() * 0.94));
+    const int cardH = qBound(90, qRound(targetRect.height() * (isFinalTen ? 0.34 : 0.26) * m_countdownScale * pulse), qRound(targetRect.height() * 0.55));
+
+    const int cx = targetRect.left() + qRound(m_countdownPos.x() * targetRect.width());
+    const int cy = targetRect.top() + qRound(m_countdownPos.y() * targetRect.height());
+    QRect box(cx - cardW / 2, cy - cardH / 2, cardW, cardH);
+    m_lastCountdownRect = box;
+
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    // Glass Backdrop
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(10, 12, 18, 225));
+    painter.drawRoundedRect(box, 14, 14);
+
+    // Border Style matching theme
+    int bStyle = 0;
+    if (m_countdownColorStyle == 1) bStyle = 1;
+    else if (m_countdownColorStyle == 2) bStyle = 2;
+    drawDynamicBorder(painter, box, bStyle, baseScale, false);
+
+    // Theme Gradient for Digits / Celebration Text
+    QLinearGradient textGrad(box.topLeft(), box.bottomLeft());
+    if (m_countdownColorStyle == 1) {
+        textGrad.setColorAt(0.0, QColor(255, 60, 15));
+        textGrad.setColorAt(0.5, QColor(255, 175, 20));
+        textGrad.setColorAt(1.0, QColor(255, 245, 180));
+    } else if (m_countdownColorStyle == 2) {
+        textGrad.setColorAt(0.0, QColor(255, 250, 220));
+        textGrad.setColorAt(0.5, QColor(255, 205, 55));
+        textGrad.setColorAt(1.0, QColor(210, 140, 20));
+    } else if (m_countdownColorStyle == 3) {
+        textGrad.setColorAt(0.0, QColor(0, 170, 255));
+        textGrad.setColorAt(1.0, QColor(150, 255, 255));
+    } else {
+        textGrad.setColorAt(0.0, QColor::fromHsv(m_rgbPhase, 255, 255));
+        textGrad.setColorAt(1.0, QColor::fromHsv((m_rgbPhase + 110) % 360, 255, 255));
+    }
+
+    if (isCelebration) {
+        QFont celebFont(QStringLiteral("Arial Black"));
+        celebFont.setPixelSize(qMax(16, qRound(cardH * 0.42)));
+        celebFont.setBold(true);
+        QFontMetrics fm(celebFont);
+        const int maxW = box.width() - 28;
+        if (fm.horizontalAdvance(m_countdownFinishText) > maxW && maxW > 40) {
+            double ratio = static_cast<double>(maxW) / fm.horizontalAdvance(m_countdownFinishText);
+            celebFont.setPixelSize(qMax(12, qRound(celebFont.pixelSize() * ratio)));
+        }
+        painter.setFont(celebFont);
+        painter.setPen(QPen(QBrush(textGrad), 1));
+        painter.drawText(box.adjusted(12, 8, -12, -8), Qt::AlignCenter, m_countdownFinishText);
+    } else {
+        // Top Header Label
+        QFont hdrFont(QStringLiteral("Arial"));
+        hdrFont.setPixelSize(qMax(10, qRound(cardH * 0.16)));
+        hdrFont.setBold(true);
+        painter.setFont(hdrFont);
+        painter.setPen(QColor(220, 225, 235));
+        QRect hdrRect(box.left() + 12, box.top() + qRound(cardH * 0.08), box.width() - 24, qRound(cardH * 0.24));
