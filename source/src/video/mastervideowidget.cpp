@@ -2590,3 +2590,184 @@ void MasterVideoWidget::drawOtaSocialOverlays(QPainter& painter, const QRect& ta
             Qt::AlignLeft | Qt::AlignVCenter, prof.handle);
 
     QFont subFont(m_otaOverlay.fontFamily);
+    subFont.setPixelSize(qMax(8, qRound(m_otaOverlay.fontSize * 0.65 * s)));
+    QFontMetrics fmS(subFont);
+    if (fmS.horizontalAdvance(prof.subtitle) > textMaxW && textMaxW > 20) {
+        double ratio = static_cast<double>(textMaxW) / fmS.horizontalAdvance(prof.subtitle);
+        subFont.setPixelSize(qMax(8, qRound(subFont.pixelSize() * ratio)));
+    }
+    painter.setFont(subFont);
+    painter.setPen(QColor(235, 240, 250));
+    painter.drawText(QRect(textLeft, cardRect.top() + (cardH / 2) - 2, textMaxW, cardH / 2),
+            Qt::AlignLeft | Qt::AlignVCenter, prof.subtitle);
+
+    painter.restore();
+}
+
+void MasterVideoWidget::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton) {
+        const QPoint pos = event->pos();
+        const QRect canvas = compute16x9Canvas(rect());
+        if (canvas.width() > 0 && canvas.height() > 0) {
+            if (m_countdownEnabled && m_lastCountdownRect.contains(pos)) {
+                m_dragTarget = DragTarget::Countdown;
+                m_dragOffset = QPointF(
+                        static_cast<double>(pos.x() - m_lastCountdownRect.center().x()) / canvas.width(),
+                        static_cast<double>(pos.y() - m_lastCountdownRect.center().y()) / canvas.height());
+                return;
+            }
+            if (m_otaOverlay.socialVisible && m_lastOtaSocialRect.contains(pos)) {
+                m_dragTarget = DragTarget::OtaSocial;
+                m_dragOffset = QPointF(
+                        static_cast<double>(pos.x() - m_lastOtaSocialRect.x()) / canvas.width(),
+                        static_cast<double>(pos.y() - m_lastOtaSocialRect.y()) / canvas.height());
+                return;
+            }
+            if (m_otaOverlay.logoVisible && m_lastOtaLogoRect.contains(pos)) {
+                m_dragTarget = DragTarget::OtaLogo;
+                m_dragOffset = QPointF(
+                        static_cast<double>(pos.x() - m_lastOtaLogoRect.x()) / canvas.width(),
+                        static_cast<double>(pos.y() - m_lastOtaLogoRect.y()) / canvas.height());
+                return;
+            }
+            if (m_lowerThirdEnabled && m_lastLowerThirdRect.contains(pos)) {
+                m_dragTarget = DragTarget::LowerThird;
+                m_dragOffset = QPointF(
+                        static_cast<double>(pos.x() - m_lastLowerThirdRect.x()) / canvas.width(),
+                        static_cast<double>(pos.y() - m_lastLowerThirdRect.y()) / canvas.height());
+                return;
+            }
+            if (m_overlayEnabled && m_overlayStyle == 2 && m_lastOverlayTextRect.contains(pos)) {
+                m_dragTarget = DragTarget::OverlayText;
+                m_dragOffset = QPointF(
+                        static_cast<double>(pos.x() - m_lastOverlayTextRect.x()) / canvas.width(),
+                        static_cast<double>(pos.y() - m_lastOverlayTextRect.y()) / canvas.height());
+                return;
+            }
+            if (m_cameraSource > 0 && m_cameraPipMode && m_lastCameraPipRect.contains(pos)) {
+                m_dragTarget = DragTarget::CameraPip;
+                m_dragOffset = QPointF(
+                        static_cast<double>(pos.x() - m_lastCameraPipRect.x()) / canvas.width(),
+                        static_cast<double>(pos.y() - m_lastCameraPipRect.y()) / canvas.height());
+                return;
+            }
+        }
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void MasterVideoWidget::mouseMoveEvent(QMouseEvent* event) {
+    if (m_dragTarget != DragTarget::None) {
+        const QRect canvas = compute16x9Canvas(rect());
+        if (canvas.width() > 0 && canvas.height() > 0) {
+            double nx = static_cast<double>(event->pos().x() - canvas.x()) / canvas.width() - m_dragOffset.x();
+            double ny = static_cast<double>(event->pos().y() - canvas.y()) / canvas.height() - m_dragOffset.y();
+            nx = qBound(0.0, nx, 0.95);
+            ny = qBound(0.0, ny, 0.95);
+
+            if (m_dragTarget == DragTarget::Countdown) {
+                m_countdownPos = QPointF(nx, ny);
+            } else if (m_dragTarget == DragTarget::OtaSocial) {
+                m_otaOverlay.socialPos = QPointF(nx, ny);
+            } else if (m_dragTarget == DragTarget::OtaLogo) {
+                m_otaOverlay.logoPos = QPointF(nx, ny);
+            } else if (m_dragTarget == DragTarget::LowerThird) {
+                m_lowerThirdPos = QPointF(nx, ny);
+            } else if (m_dragTarget == DragTarget::OverlayText) {
+                m_overlayTextPos = QPointF(nx, ny);
+            } else if (m_dragTarget == DragTarget::CameraPip) {
+                m_cameraPipPos = QPointF(nx, ny);
+            }
+            update();
+        }
+        return;
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+void MasterVideoWidget::mouseReleaseEvent(QMouseEvent* event) {
+    if (m_dragTarget != DragTarget::None) {
+        m_dragTarget = DragTarget::None;
+        saveOverlaySettings();
+        return;
+    }
+    QWidget::mouseReleaseEvent(event);
+}
+
+void MasterVideoWidget::loadOverlaySettings() {
+    initDefaultSocialProfiles();
+    QSettings s(QStringLiteral("PhoenixVJ"), QStringLiteral("MasterVideoOverlays"));
+
+    m_otaOverlay.activeSocialIndex = s.value(QStringLiteral("ota/activeIndex"), 0).toInt();
+    m_otaOverlay.cycleIntervalSec = s.value(QStringLiteral("ota/cycleSec"), 12).toInt();
+    m_otaOverlay.randomColorMode = s.value(QStringLiteral("ota/randomColor"), false).toBool();
+    m_otaOverlay.multiColorBlendMode = s.value(QStringLiteral("ota/multiColorBlend"), true).toBool();
+    m_otaOverlay.fontFamily = s.value(QStringLiteral("ota/fontFamily"), QStringLiteral("Arial")).toString();
+    m_otaOverlay.fontSize = s.value(QStringLiteral("ota/fontSize"), 24).toInt();
+    m_otaOverlay.socialScale = s.value(QStringLiteral("ota/socialScale"), 1.0).toFloat();
+    m_otaOverlay.socialPos = s.value(QStringLiteral("ota/socialPos"), QPointF(0.05, 0.78)).toPointF();
+    m_otaOverlay.logoPath = s.value(QStringLiteral("ota/logoPath")).toString();
+    m_otaOverlay.logoScale = s.value(QStringLiteral("ota/logoScale"), 1.0).toFloat();
+    m_otaOverlay.logoPos = s.value(QStringLiteral("ota/logoPos"), QPointF(0.84, 0.05)).toPointF();
+    if (!m_otaOverlay.logoPath.isEmpty()) {
+        m_otaOverlay.logoImage.load(m_otaOverlay.logoPath);
+    }
+
+    for (int i = 0; i < m_otaOverlay.profiles.size(); ++i) {
+        const QString pfx = QStringLiteral("ota/profile_%1/").arg(i);
+        m_otaOverlay.profiles[i].handle = s.value(pfx + QStringLiteral("handle"), m_otaOverlay.profiles[i].handle).toString();
+        m_otaOverlay.profiles[i].subtitle = s.value(pfx + QStringLiteral("subtitle"), m_otaOverlay.profiles[i].subtitle).toString();
+        const QString colHex = s.value(pfx + QStringLiteral("color")).toString();
+        if (!colHex.isEmpty()) {
+            m_otaOverlay.profiles[i].brandColor = QColor(colHex);
+        }
+    }
+
+    m_rgbSplashText = s.value(QStringLiteral("splash/text"), m_rgbSplashText).toString();
+    m_rgbSplashFontFamily = s.value(QStringLiteral("splash/font"), m_rgbSplashFontFamily).toString();
+    m_rgbSplashAnimMode = s.value(QStringLiteral("splash/animMode"), 0).toInt();
+    m_rgbSplashColorVariant = s.value(QStringLiteral("splash/colorVariant"), 0).toInt();
+
+    m_overlayStyle = s.value(QStringLiteral("overlay/style"), 0).toInt();
+    m_overlayWidenFullScreen = s.value(QStringLiteral("overlay/widenFullScreen"), true).toBool();
+    m_cameraBorderStyle = s.value(QStringLiteral("camera/borderStyle"), 0).toInt();
+
+    m_countdownHeaderText = s.value(QStringLiteral("countdown/header"), m_countdownHeaderText).toString();
+    m_countdownFinishText = s.value(QStringLiteral("countdown/finish"), m_countdownFinishText).toString();
+    m_countdownColorStyle = s.value(QStringLiteral("countdown/style"), 1).toInt();
+    m_countdownScale = s.value(QStringLiteral("countdown/scale"), 1.0).toDouble();
+    m_countdownPos = s.value(QStringLiteral("countdown/pos"), QPointF(0.50, 0.45)).toPointF();
+}
+
+void MasterVideoWidget::saveOverlaySettings() {
+    QSettings s(QStringLiteral("PhoenixVJ"), QStringLiteral("MasterVideoOverlays"));
+
+    s.setValue(QStringLiteral("ota/activeIndex"), m_otaOverlay.activeSocialIndex);
+    s.setValue(QStringLiteral("ota/cycleSec"), m_otaOverlay.cycleIntervalSec);
+    s.setValue(QStringLiteral("ota/randomColor"), m_otaOverlay.randomColorMode);
+    s.setValue(QStringLiteral("ota/multiColorBlend"), m_otaOverlay.multiColorBlendMode);
+    s.setValue(QStringLiteral("ota/fontFamily"), m_otaOverlay.fontFamily);
+    s.setValue(QStringLiteral("ota/fontSize"), m_otaOverlay.fontSize);
+    s.setValue(QStringLiteral("ota/socialScale"), m_otaOverlay.socialScale);
+    s.setValue(QStringLiteral("ota/socialPos"), m_otaOverlay.socialPos);
+    s.setValue(QStringLiteral("ota/logoPath"), m_otaOverlay.logoPath);
+    s.setValue(QStringLiteral("ota/logoScale"), m_otaOverlay.logoScale);
+    s.setValue(QStringLiteral("ota/logoPos"), m_otaOverlay.logoPos);
+
+    for (int i = 0; i < m_otaOverlay.profiles.size(); ++i) {
+        const QString pfx = QStringLiteral("ota/profile_%1/").arg(i);
+        s.setValue(pfx + QStringLiteral("handle"), m_otaOverlay.profiles[i].handle);
+        s.setValue(pfx + QStringLiteral("subtitle"), m_otaOverlay.profiles[i].subtitle);
+        s.setValue(pfx + QStringLiteral("color"), m_otaOverlay.profiles[i].brandColor.name());
+    }
+
+    s.setValue(QStringLiteral("splash/text"), m_rgbSplashText);
+    s.setValue(QStringLiteral("splash/font"), m_rgbSplashFontFamily);
+    s.setValue(QStringLiteral("splash/animMode"), m_rgbSplashAnimMode);
+    s.setValue(QStringLiteral("splash/colorVariant"), m_rgbSplashColorVariant);
+
+    s.setValue(QStringLiteral("overlay/style"), m_overlayStyle);
+    s.setValue(QStringLiteral("overlay/widenFullScreen"), m_overlayWidenFullScreen);
+    s.setValue(QStringLiteral("camera/borderStyle"), m_cameraBorderStyle);
+
+    s.setValue(QStringLiteral("countdown/header"), m_countdownHeaderText);
