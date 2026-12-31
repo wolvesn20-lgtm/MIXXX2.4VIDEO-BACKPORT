@@ -1927,3 +1927,226 @@ void MasterVideoWidget::renderCameraLayer(QPainter& painter, const QRect& target
         int pipW = qRound(targetRect.width() * m_cameraPipSize.width());
         int pipH = qRound(targetRect.height() * m_cameraPipSize.height());
         int pipX = targetRect.left() + qRound(m_cameraPipPos.x() * targetRect.width());
+        int pipY = targetRect.top() + qRound(m_cameraPipPos.y() * targetRect.height());
+        drawRect = QRect(pipX, pipY, pipW, pipH);
+        m_lastCameraPipRect = drawRect;
+    } else {
+        m_lastCameraPipRect = QRect();
+    }
+
+    QImage camFrame;
+    {
+        QMutexLocker locker(&m_cameraMutex);
+        camFrame = m_latestCameraFrame;
+    }
+
+    painter.save();
+    if (!camFrame.isNull()) {
+        drawCentered(painter, drawRect, camFrame, 1.0);
+    } else {
+        painter.fillRect(drawRect, QColor(14, 18, 28));
+        painter.setPen(Qt::white);
+        const QString statusMsg = m_wifiCamError.isEmpty()
+                ? QStringLiteral("CONNECTING CAMERA...")
+                : QStringLiteral("CAMERA ERROR: %1").arg(m_wifiCamError);
+        painter.drawText(drawRect.adjusted(8, 8, -8, -8), Qt::AlignCenter | Qt::TextWordWrap, statusMsg);
+    }
+
+    if (m_cameraPipMode) {
+        const double pipScale = qMax(0.35, static_cast<double>(drawRect.height()) / 360.0);
+        int borderStyle = 0; // 0: RGB, 1: Fire, 2: High Contrast
+        if (m_cameraBorderStyle == 0) {
+            if (m_overlayStyle == 3) borderStyle = 1;
+            else if (m_overlayStyle == 4) borderStyle = 2;
+            else borderStyle = 0;
+        } else {
+            borderStyle = m_cameraBorderStyle - 1;
+        }
+        drawDynamicBorder(painter, drawRect, borderStyle, pipScale, false);
+    }
+    painter.restore();
+}
+
+void MasterVideoWidget::renderOverlayLayer(QPainter& painter, const QRect& bounds, const QRect& targetRect) {
+    if (!m_overlayEnabled) {
+        m_lastOverlayTextRect = QRect();
+        return;
+    }
+    painter.save();
+    double scale = qMax(0.25, static_cast<double>(targetRect.height()) / 720.0) * m_overlayScale;
+    const QRect borderBounds = m_overlayWidenFullScreen ? bounds : targetRect;
+
+    if (m_overlayStyle == 0) {
+        m_lastOverlayTextRect = QRect();
+        drawDynamicBorder(painter, borderBounds, 0, scale, m_overlayWidenFullScreen);
+    } else if (m_overlayStyle == 1) {
+        m_lastOverlayTextRect = QRect();
+        painter.setPen(QColor(0, 0, 0, 75));
+        for (int y = targetRect.top(); y < targetRect.bottom(); y += 4) {
+            painter.drawLine(targetRect.left(), y, targetRect.right(), y);
+        }
+    } else if (m_overlayStyle == 2) {
+        QFont f(m_overlayFontFamily);
+        f.setPixelSize(qMax(10, qRound(28.0 * scale)));
+        f.setBold(true);
+        painter.setFont(f);
+
+        QFontMetrics fm(f);
+        int textW = fm.horizontalAdvance(m_overlayText) + qRound(16.0 * scale);
+        int textH = fm.height() + qRound(8.0 * scale);
+        int x = targetRect.left() + qRound(m_overlayTextPos.x() * targetRect.width());
+        int y = targetRect.top() + qRound(m_overlayTextPos.y() * targetRect.height());
+
+        m_lastOverlayTextRect = QRect(x, y, textW, textH);
+        painter.setPen(m_overlayColor);
+        painter.drawText(m_lastOverlayTextRect, Qt::AlignCenter, m_overlayText);
+    } else if (m_overlayStyle == 3) {
+        m_lastOverlayTextRect = QRect();
+        drawDynamicBorder(painter, borderBounds, 1, scale, m_overlayWidenFullScreen);
+    } else {
+        m_lastOverlayTextRect = QRect();
+        drawDynamicBorder(painter, borderBounds, 2, scale, m_overlayWidenFullScreen);
+    }
+    painter.restore();
+}
+
+void MasterVideoWidget::renderLowerThirdLayer(QPainter& painter, const QRect& targetRect) {
+    if (!m_lowerThirdEnabled) {
+        m_lastLowerThirdRect = QRect();
+        return;
+    }
+    painter.save();
+    double scale = qMax(0.25, static_cast<double>(targetRect.height()) / 720.0) * m_lowerThirdScale;
+
+    int barH = qMax(32, qRound(92.0 * scale));
+    int barW = qBound(140, qRound(targetRect.width() * 0.60 * m_lowerThirdScale), qRound(targetRect.width() * 0.92));
+    int x = targetRect.left() + qRound(m_lowerThirdPos.x() * targetRect.width());
+    int y = targetRect.top() + qRound(m_lowerThirdPos.y() * targetRect.height());
+
+    QRect bannerRect(x, y, barW, barH);
+    m_lastLowerThirdRect = bannerRect;
+
+    if (m_lowerThirdStyle == 1) {
+        painter.setPen(QPen(m_lowerThirdAccentColor, qMax(2, qRound(3.0 * scale))));
+        painter.setBrush(QColor(15, 15, 22, 225));
+        painter.drawRoundedRect(bannerRect, barH / 2.0, barH / 2.0);
+    } else if (m_lowerThirdStyle == 2) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(m_lowerThirdAccentColor);
+        painter.drawRect(QRect(x, y, qMax(4, qRound(6.0 * scale)), barH));
+    } else if (m_lowerThirdStyle == 3) {
+        QColor neon = QColor::fromHsv(m_rgbPhase, 255, 255);
+        painter.setPen(QPen(neon, qMax(2, qRound(3.0 * scale))));
+        painter.setBrush(QColor(10, 10, 16, 215));
+        painter.drawRect(bannerRect);
+    } else {
+        QLinearGradient grad(bannerRect.topLeft(), bannerRect.topRight());
+        grad.setColorAt(0.0, QColor(m_lowerThirdAccentColor.red(), m_lowerThirdAccentColor.green(), m_lowerThirdAccentColor.blue(), 230));
+        grad.setColorAt(0.7, QColor(20, 20, 28, 225));
+        grad.setColorAt(1.0, QColor(20, 20, 28, 0));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(grad);
+        painter.drawRoundedRect(bannerRect, 4, 4);
+
+        painter.setBrush(QColor::fromHsv(m_rgbPhase, 240, 255));
+        painter.drawRect(QRect(x, y, qMax(3, qRound(5.0 * scale)), barH));
+    }
+
+    int padLeft = qRound(16.0 * scale);
+    int maxTextW = barW - padLeft - qRound(12.0 * scale);
+
+    QFont titleFont(m_lowerThirdFontFamily);
+    titleFont.setPixelSize(qMax(10, qRound(32.0 * scale)));
+    titleFont.setBold(true);
+    QFontMetrics fmTitle(titleFont);
+    if (fmTitle.horizontalAdvance(m_lowerThirdTitle) > maxTextW && maxTextW > 20) {
+        double ratio = static_cast<double>(maxTextW) / fmTitle.horizontalAdvance(m_lowerThirdTitle);
+        titleFont.setPixelSize(qMax(9, qRound(titleFont.pixelSize() * ratio)));
+    }
+    painter.setPen(Qt::white);
+    painter.setFont(titleFont);
+    painter.drawText(QRect(x + padLeft, y + 2, maxTextW, barH / 2), Qt::AlignLeft | Qt::AlignVCenter, m_lowerThirdTitle);
+
+    QFont subFont(m_lowerThirdFontFamily);
+    subFont.setPixelSize(qMax(8, qRound(20.0 * scale)));
+    QFontMetrics fmSub(subFont);
+    if (fmSub.horizontalAdvance(m_lowerThirdSubtitle) > maxTextW && maxTextW > 20) {
+        double ratio = static_cast<double>(maxTextW) / fmSub.horizontalAdvance(m_lowerThirdSubtitle);
+        subFont.setPixelSize(qMax(8, qRound(subFont.pixelSize() * ratio)));
+    }
+    painter.setPen(QColor(255, 220, 160));
+    painter.setFont(subFont);
+    painter.drawText(QRect(x + padLeft, y + (barH / 2), maxTextW, barH / 2 - 2), Qt::AlignLeft | Qt::AlignVCenter, m_lowerThirdSubtitle);
+    painter.restore();
+}
+
+void MasterVideoWidget::renderRecBadge(QPainter& painter, const QRect& targetRect) {
+    if (!m_isRecording) return;
+    painter.save();
+    double scale = qMax(0.3, static_cast<double>(targetRect.height()) / 720.0);
+    int badgeW = qRound(125.0 * scale);
+    int badgeH = qRound(30.0 * scale);
+    QRect badgeRect(targetRect.left() + qRound(16.0 * scale), targetRect.top() + qRound(16.0 * scale), badgeW, badgeH);
+
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(15, 15, 20, 215));
+    painter.drawRoundedRect(badgeRect, 6, 6);
+
+    int alpha = ((QDateTime::currentMSecsSinceEpoch() / 400) % 2 == 0) ? 255 : 70;
+    painter.setBrush(QColor(230, 20, 20, alpha));
+    int dotSize = qRound(12.0 * scale);
+    painter.drawEllipse(badgeRect.left() + qRound(10.0 * scale), badgeRect.center().y() - dotSize / 2, dotSize, dotSize);
+
+    qint64 secs = (QDateTime::currentMSecsSinceEpoch() - m_recStartMs) / 1000;
+    QString recText = QStringLiteral("REC %1:%2")
+            .arg(secs / 60, 2, 10, QLatin1Char('0'))
+            .arg(secs % 60, 2, 10, QLatin1Char('0'));
+
+    painter.setPen(Qt::white);
+    QFont f(QStringLiteral("Arial"), qMax(8, qRound(13.0 * scale)), QFont::Bold);
+    painter.setFont(f);
+    painter.drawText(badgeRect.adjusted(dotSize + qRound(14.0 * scale), 0, -4, 0), Qt::AlignVCenter | Qt::AlignLeft, recText);
+    painter.restore();
+}
+
+// ============================================================================
+// LED Splash Renderer (Color Variants + Flaming Fire + Full Marquee Loop)
+// ============================================================================
+
+void MasterVideoWidget::renderRgbSplashLayer(QPainter& painter, const QRect& targetRect) {
+    if (!m_rgbSplashEnabled) {
+        return;
+    }
+
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 rawElapsed = qMax<qint64>(0, now - m_rgbSplashTriggerMs);
+
+    const bool isMarquee = (m_rgbSplashAnimMode == 3);
+    const int boxW = qRound(targetRect.width() * (isMarquee ? 0.94 : 0.88));
+    const int boxH = qRound(targetRect.height() * 0.24);
+    const QSize targetBoxSize(boxW, boxH);
+
+    // Rebuild LED dot-matrix texture only when text, size, mode, or color variant changes
+    if (m_cachedLedPixmap.isNull() ||
+        m_cachedLedText != m_rgbSplashText ||
+        m_cachedLedSize != targetBoxSize ||
+        m_cachedLedAnimMode != m_rgbSplashAnimMode ||
+        m_cachedLedColorVariant != m_rgbSplashColorVariant) {
+
+        QFont ledFont(m_rgbSplashFontFamily);
+        ledFont.setPixelSize(qMax(14, qRound(boxH * 0.62)));
+        ledFont.setBold(true);
+        QFontMetrics fm(ledFont);
+
+        const int fullTextW = fm.horizontalAdvance(m_rgbSplashText) + 48;
+        const int renderW = isMarquee ? qMax(boxW, fullTextW) : boxW;
+
+        QImage textMask(renderW, boxH, QImage::Format_ARGB32);
+        textMask.fill(Qt::transparent);
+        {
+            QPainter mp(&textMask);
+            mp.setFont(ledFont);
+            if (!isMarquee && fullTextW > boxW - 24 && boxW > 40) {
+                double ratio = static_cast<double>(boxW - 24) / fullTextW;
+                ledFont.setPixelSize(qMax(10, qRound(ledFont.pixelSize() * ratio)));
+                mp.setFont(ledFont);
