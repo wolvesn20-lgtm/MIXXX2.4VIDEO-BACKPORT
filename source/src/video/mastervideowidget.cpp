@@ -538,8 +538,6 @@ void MasterVideoWidget::syncToolbarStates() {
     }
 }
 
-bool MasterVideoWidget::showPreRecSetupDialog() {
-    if (m_recSaveDir.isEmpty()) {
 // ============================================================================
 // Toolbars, Camera, Context Menus & Pre-Rec Setup
 // ============================================================================
