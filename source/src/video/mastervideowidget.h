@@ -407,4 +407,3 @@ class MasterVideoWidget : public QWidget {
     QPushButton* m_pBtnOtaSocial{nullptr};
     QPushButton* m_pBtnCountdown{nullptr};
 };
-n
