@@ -2373,3 +2373,220 @@ void MasterVideoWidget::renderCountdownLayer(QPainter& painter, const QRect& tar
         painter.setFont(hdrFont);
         painter.setPen(QColor(220, 225, 235));
         QRect hdrRect(box.left() + 12, box.top() + qRound(cardH * 0.08), box.width() - 24, qRound(cardH * 0.24));
+        painter.drawText(hdrRect, Qt::AlignCenter, m_countdownHeaderText);
+
+        // Main Countdown Digits
+        const qint64 totalSec = (remainingMs + 999) / 1000;
+        QString timeStr;
+        if (isFinalTen) {
+            timeStr = QString::number(qMax<qint64>(1, totalSec));
+        } else {
+            const qint64 hrs = totalSec / 3600;
+            const qint64 mins = (totalSec % 3600) / 60;
+            const qint64 secs = totalSec % 60;
+            timeStr = QStringLiteral("%1:%2:%3")
+                              .arg(hrs, 2, 10, QLatin1Char('0'))
+                              .arg(mins, 2, 10, QLatin1Char('0'))
+                              .arg(secs, 2, 10, QLatin1Char('0'));
+        }
+
+        QFont digitFont(QStringLiteral("Arial Black"));
+        digitFont.setPixelSize(qMax(18, qRound(cardH * (isFinalTen ? 0.62 : 0.50))));
+        digitFont.setBold(true);
+        painter.setFont(digitFont);
+        painter.setPen(QPen(QBrush(textGrad), 1));
+        QRect digitRect(box.left() + 12, hdrRect.bottom(), box.width() - 24, box.bottom() - hdrRect.bottom() - 8);
+        painter.drawText(digitRect, Qt::AlignCenter, timeStr);
+    }
+
+    painter.restore();
+}
+
+// ============================================================================
+// OTA Social & Watermark Renderer (Multi-Color Random Blend Banner)
+// ============================================================================
+
+QColor MasterVideoWidget::generateRandomVibrantColor() const {
+    const int hue = QRandomGenerator::global()->bounded(360);
+    return QColor::fromHsv(hue, 235, 255);
+}
+
+void MasterVideoWidget::cycleOtaBlendColors() {
+    m_otaOverlay.blendColorA = generateRandomVibrantColor();
+    m_otaOverlay.blendColorB = generateRandomVibrantColor();
+    m_otaOverlay.blendColorC = generateRandomVibrantColor();
+}
+
+void MasterVideoWidget::initDefaultSocialProfiles() {
+    m_otaOverlay.profiles = {
+            {QStringLiteral("instagram"), QStringLiteral("Instagram"), QStringLiteral("IG"),
+                    QStringLiteral("@DJRonnieLive"), QStringLiteral("Follow for Live Clips & Set Times"),
+                    QColor(225, 48, 108)},
+            {QStringLiteral("youtube"), QStringLiteral("YouTube"), QStringLiteral("YT"),
+                    QStringLiteral("youtube.com"), QStringLiteral("Subscribe for Full HD Mixes"),
+                    QColor(255, 0, 0)},
+            {QStringLiteral("tiktok"), QStringLiteral("TikTok"), QStringLiteral("TT"),
+                    QStringLiteral("@PhoenixVJ_Official"), QStringLiteral("Tag Us in Your Party Videos!"),
+                    QColor(0, 242, 234)},
+            {QStringLiteral("twitch"), QStringLiteral("Twitch"), QStringLiteral("TW"),
+                    QStringLiteral("twitch.tv/NightWolvesLive"), QStringLiteral("Live Stream Fridays & Saturdays"),
+                    QColor(145, 70, 255)},
+            {QStringLiteral("custom"), QStringLiteral("Bookings / VIP"), QStringLiteral("VIP"),
+                    QStringLiteral("bookings@thenightwolves.com"), QStringLiteral("Worldwide Club & Event Bookings"),
+                    QColor(232, 93, 4)}};
+}
+
+void MasterVideoWidget::triggerSocialOverlay(int profileIndex) {
+    if (m_otaOverlay.profiles.isEmpty()) {
+        initDefaultSocialProfiles();
+    }
+    m_otaOverlay.activeSocialIndex = qBound(0, profileIndex, m_otaOverlay.profiles.size() - 1);
+    m_otaOverlay.socialVisible = true;
+    m_otaOverlay.animStartMs = QDateTime::currentMSecsSinceEpoch();
+
+    if (m_otaOverlay.animMode == OverlayAnim::RandomEachTrigger) {
+        const int r = QRandomGenerator::global()->bounded(4);
+        m_otaOverlay.latchedAnim = static_cast<OverlayAnim>(r);
+    } else {
+        m_otaOverlay.latchedAnim = m_otaOverlay.animMode;
+    }
+
+    if (m_otaOverlay.randomColorMode) {
+        m_otaOverlay.currentDynamicColor = generateRandomVibrantColor();
+    } else {
+        m_otaOverlay.currentDynamicColor = m_otaOverlay.profiles[m_otaOverlay.activeSocialIndex].brandColor;
+    }
+
+    if (m_otaOverlay.multiColorBlendMode) {
+        cycleOtaBlendColors();
+    }
+
+    syncToolbarStates();
+    update();
+}
+
+void MasterVideoWidget::onPromoLoopTimeout() {
+    if (m_otaOverlay.profiles.isEmpty()) {
+        return;
+    }
+    int next = (m_otaOverlay.activeSocialIndex + 1) % m_otaOverlay.profiles.size();
+    triggerSocialOverlay(next);
+}
+
+void MasterVideoWidget::drawOtaSocialOverlays(QPainter& painter, const QRect& targetRect) {
+    const double baseScale = qMax(0.25, static_cast<double>(targetRect.height()) / 720.0);
+
+    // 1. Watermark Logo
+    if (m_otaOverlay.logoVisible && !m_otaOverlay.logoImage.isNull()) {
+        const int logoW = qMax(24, qRound(110.0 * baseScale * m_otaOverlay.logoScale));
+        const int logoH = qMax(24, qRound(logoW * (static_cast<double>(m_otaOverlay.logoImage.height()) /
+                qMax(1, m_otaOverlay.logoImage.width()))));
+        const int lx = targetRect.left() + qRound(m_otaOverlay.logoPos.x() * targetRect.width());
+        const int ly = targetRect.top() + qRound(m_otaOverlay.logoPos.y() * targetRect.height());
+        m_lastOtaLogoRect = QRect(lx, ly, logoW, logoH);
+        painter.drawImage(m_lastOtaLogoRect, m_otaOverlay.logoImage);
+    } else {
+        m_lastOtaLogoRect = QRect();
+    }
+
+    // 2. Social Lower-Third Banner
+    if (!m_otaOverlay.socialVisible || m_otaOverlay.profiles.isEmpty()) {
+        m_lastOtaSocialRect = QRect();
+        return;
+    }
+
+    const int idx = qBound(0, m_otaOverlay.activeSocialIndex, m_otaOverlay.profiles.size() - 1);
+    const SocialProfile& prof = m_otaOverlay.profiles[idx];
+
+    const qint64 elapsed = qMax<qint64>(0, QDateTime::currentMSecsSinceEpoch() - m_otaOverlay.animStartMs);
+    const double animT = qMin(1.0, elapsed / 420.0);
+    const double ease = 1.0 - std::pow(1.0 - animT, 3.0);
+
+    const double s = baseScale * m_otaOverlay.socialScale;
+    const int cardH = qMax(36, qRound(76.0 * s));
+    const int cardW = qBound(180, qRound(430.0 * s), qRound(targetRect.width() * 0.90));
+
+    int x = targetRect.left() + qRound(m_otaOverlay.socialPos.x() * targetRect.width());
+    int y = targetRect.top() + qRound(m_otaOverlay.socialPos.y() * targetRect.height());
+    double opacity = 1.0;
+
+    if (m_otaOverlay.latchedAnim == OverlayAnim::SlideLeft) {
+        x -= qRound((1.0 - ease) * (cardW + 40));
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::SlideUp) {
+        y += qRound((1.0 - ease) * 60);
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::Fade) {
+        opacity = ease;
+    }
+
+    QRect cardRect(x, y, cardW, cardH);
+    m_lastOtaSocialRect = cardRect;
+
+    painter.save();
+    painter.setOpacity(opacity);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    const QColor accent = (m_otaOverlay.latchedAnim == OverlayAnim::RgbPulse)
+            ? QColor::fromHsv(m_rgbPhase, 255, 255)
+            : m_otaOverlay.currentDynamicColor;
+
+    // Background Banner: Multi-Color Random Blend vs. Classic Glass
+    if (m_otaOverlay.multiColorBlendMode) {
+        const double blendWave = 0.5 + 0.5 * std::sin(m_rgbPhase * 0.035);
+        const QColor stop1 = lerpColor(m_otaOverlay.blendColorA, m_otaOverlay.blendColorB, blendWave);
+        const QColor stop2 = lerpColor(m_otaOverlay.blendColorB, m_otaOverlay.blendColorC, 1.0 - blendWave);
+        const QColor stop3 = lerpColor(m_otaOverlay.blendColorC, m_otaOverlay.blendColorA, blendWave);
+
+        QLinearGradient bannerGrad(cardRect.topLeft(), cardRect.topRight());
+        bannerGrad.setColorAt(0.00, QColor(stop1.red(), stop1.green(), stop1.blue(), 225));
+        bannerGrad.setColorAt(0.45, QColor(stop2.red(), stop2.green(), stop2.blue(), 205));
+        bannerGrad.setColorAt(0.85, QColor(stop3.red(), stop3.green(), stop3.blue(), 175));
+        bannerGrad.setColorAt(1.00, QColor(14, 16, 24, 0));
+
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(bannerGrad);
+        painter.drawRoundedRect(cardRect, 8, 8);
+
+        // Dark readability scrim behind text
+        QLinearGradient scrim(cardRect.topLeft(), cardRect.topRight());
+        scrim.setColorAt(0.0, QColor(10, 12, 18, 130));
+        scrim.setColorAt(0.8, QColor(10, 12, 18, 150));
+        scrim.setColorAt(1.0, QColor(10, 12, 18, 0));
+        painter.setBrush(scrim);
+        painter.drawRoundedRect(cardRect, 8, 8);
+    } else {
+        painter.setPen(QPen(accent, qMax(2, qRound(2.5 * s))));
+        painter.setBrush(QColor(14, 16, 24, 225));
+        painter.drawRoundedRect(cardRect, 8, 8);
+    }
+
+    // Left Platform Badge
+    const int badgePad = qRound(8.0 * s);
+    const int badgeSize = cardH - (badgePad * 2);
+    QRect badgeRect(cardRect.left() + badgePad, cardRect.top() + badgePad, badgeSize, badgeSize);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(accent);
+    painter.drawRoundedRect(badgeRect, 6, 6);
+
+    QFont badgeFont(m_otaOverlay.fontFamily, qMax(9, qRound(badgeSize * 0.42)), QFont::Bold);
+    painter.setFont(badgeFont);
+    painter.setPen(Qt::white);
+    painter.drawText(badgeRect, Qt::AlignCenter, prof.badgeCode);
+
+    // Handle & Subtitle Text
+    const int textLeft = badgeRect.right() + qRound(10.0 * s);
+    const int textMaxW = cardRect.right() - textLeft - badgePad;
+
+    QFont handleFont(m_otaOverlay.fontFamily);
+    handleFont.setPixelSize(qMax(10, qRound(m_otaOverlay.fontSize * s)));
+    handleFont.setBold(true);
+    QFontMetrics fmH(handleFont);
+    if (fmH.horizontalAdvance(prof.handle) > textMaxW && textMaxW > 20) {
+        double ratio = static_cast<double>(textMaxW) / fmH.horizontalAdvance(prof.handle);
+        handleFont.setPixelSize(qMax(9, qRound(handleFont.pixelSize() * ratio)));
+    }
+    painter.setFont(handleFont);
+    painter.setPen(Qt::white);
+    painter.drawText(QRect(textLeft, cardRect.top() + 3, textMaxW, cardH / 2),
+            Qt::AlignLeft | Qt::AlignVCenter, prof.handle);
+
+    QFont subFont(m_otaOverlay.fontFamily);
