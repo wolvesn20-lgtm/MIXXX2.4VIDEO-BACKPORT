@@ -274,7 +274,6 @@ MasterVideoWidget::MasterVideoWidget(QWidget* parent)
             m_cueTransition = (m_pCueTransitionControl->get() > 0.5);
         }
         if (m_pAutoPlayControl) {
-        if (m_pAutoPlayControl) {
             m_autoPlayEnabled = (m_pAutoPlayControl->get() > 0.5);
         }
         if (m_pRandomTransitionControl) {
