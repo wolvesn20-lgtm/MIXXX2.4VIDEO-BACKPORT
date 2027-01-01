@@ -1451,3 +1451,933 @@ void MasterVideoWidget::openOverlayManagerDialog() {
         QColor c = QColorDialog::getColor(l3Color, &dlg, tr("Lower-Third Accent Color"));
         if (c.isValid()) {
             l3Color = c;
+            l3ColorBtn->setStyleSheet(QStringLiteral("background-color: %1; color: #ffffff; font-weight: bold;").arg(l3Color.name()));
+        }
+    });
+    l3Form->addRow(tr("Accent Color:"), l3ColorBtn);
+    tabs->addTab(l3Tab, tr("Lower-Third (L3RD)"));
+
+    // ========================================================================
+    // TAB 3: Frame Overlay (OVL) & LED Splash
+    // ========================================================================
+    auto* ovlTab = new QWidget(tabs);
+    auto* ovlForm = new QFormLayout(ovlTab);
+
+    auto* ovlEnableCheck = new QCheckBox(tr("Enable Overlay Layer (OVL)"), ovlTab);
+    ovlEnableCheck->setChecked(m_overlayEnabled);
+    ovlForm->addRow(ovlEnableCheck);
+
+    auto* ovlStyleCombo = new QComboBox(ovlTab);
+    ovlStyleCombo->addItems({
+            tr("Pulsing RGB Border"),
+            tr("CRT Scanlines"),
+            tr("Floating Custom Text"),
+            tr("Flaming Fire Border"),
+            tr("High-Contrast Glow Border")});
+    ovlStyleCombo->setCurrentIndex(qBound(0, m_overlayStyle, 4));
+    ovlForm->addRow(tr("Overlay Mode:"), ovlStyleCombo);
+
+    auto* ovlTextEdit = new QLineEdit(m_overlayText, ovlTab);
+    ovlForm->addRow(tr("Overlay Text:"), ovlTextEdit);
+
+    auto* ovlFontCombo = new QFontComboBox(ovlTab);
+    ovlFontCombo->setCurrentFont(QFont(m_overlayFontFamily));
+    ovlForm->addRow(tr("Overlay Font:"), ovlFontCombo);
+
+    auto* ovlScaleSpin = new QDoubleSpinBox(ovlTab);
+    ovlScaleSpin->setRange(0.4, 3.0);
+    ovlScaleSpin->setSingleStep(0.1);
+    ovlScaleSpin->setValue(m_overlayScale);
+    ovlForm->addRow(tr("Overlay Scale:"), ovlScaleSpin);
+
+    auto* splashEnableCheck = new QCheckBox(tr("Enable LED Matrix Splash"), ovlTab);
+    splashEnableCheck->setChecked(m_rgbSplashEnabled);
+    ovlForm->addRow(splashEnableCheck);
+
+    auto* splashTextEdit = new QLineEdit(m_rgbSplashText, ovlTab);
+    ovlForm->addRow(tr("Splash Message:"), splashTextEdit);
+
+    auto* splashFontCombo = new QFontComboBox(ovlTab);
+    splashFontCombo->setCurrentFont(QFont(m_rgbSplashFontFamily));
+    ovlForm->addRow(tr("Splash Font:"), splashFontCombo);
+
+    auto* splashAnimCombo = new QComboBox(ovlTab);
+    splashAnimCombo->addItems({
+            tr("Rainbow Matrix Pulse"),
+            tr("Pop-Up Elastic Bounce"),
+            tr("Beat Strobe Flash"),
+            tr("Full Marquee Ticker Scroll")});
+    splashAnimCombo->setCurrentIndex(qBound(0, m_rgbSplashAnimMode, 3));
+    ovlForm->addRow(tr("Splash Animation:"), splashAnimCombo);
+
+    tabs->addTab(ovlTab, tr("Border & Text Overlays"));
+    mainLayout->addWidget(tabs);
+
+    auto applySettings = [&](bool forceTrigger) {
+        saveCurrentProfileFields();
+
+        m_otaOverlay.activeSocialIndex = profileCombo->currentIndex();
+        m_otaOverlay.socialVisible = visibleCheck->isChecked();
+        m_otaOverlay.promoLoopActive = promoLoopCheck->isChecked();
+        m_otaOverlay.animMode = static_cast<OverlayAnim>(animCombo->currentData().toInt());
+        m_otaOverlay.cycleIntervalSec = speedSpin->value();
+        m_otaOverlay.randomColorMode = randomColorCheck->isChecked();
+        m_otaOverlay.fontFamily = fontCombo->currentFont().family();
+        m_otaOverlay.fontSize = fontSizeSpin->value();
+        m_otaOverlay.socialScale = static_cast<float>(socialScaleSpin->value());
+
+        m_otaOverlay.logoVisible = logoVisibleCheck->isChecked() && !m_otaOverlay.logoImage.isNull();
+        m_otaOverlay.logoScale = static_cast<float>(logoScaleSpin->value());
+
+        m_lowerThirdEnabled = l3EnableCheck->isChecked();
+        m_lowerThirdTitle = l3TitleEdit->text().trimmed();
+        m_lowerThirdSubtitle = l3SubEdit->text().trimmed();
+        m_lowerThirdStyle = l3StyleCombo->currentIndex();
+        m_lowerThirdFontFamily = l3FontCombo->currentFont().family();
+        m_lowerThirdScale = l3ScaleSpin->value();
+        m_lowerThirdAccentColor = l3Color;
+        if (m_pLowerThirdControl) m_pLowerThirdControl->set(m_lowerThirdEnabled ? 1.0 : 0.0);
+
+        m_overlayEnabled = ovlEnableCheck->isChecked();
+        m_overlayStyle = ovlStyleCombo->currentIndex();
+        m_overlayText = ovlTextEdit->text().trimmed();
+        m_overlayFontFamily = ovlFontCombo->currentFont().family();
+        m_overlayScale = ovlScaleSpin->value();
+        if (m_pOverlayControl) m_pOverlayControl->set(m_overlayEnabled ? 1.0 : 0.0);
+
+        m_rgbSplashEnabled = splashEnableCheck->isChecked();
+        m_rgbSplashText = splashTextEdit->text().trimmed();
+        m_rgbSplashFontFamily = splashFontCombo->currentFont().family();
+        m_rgbSplashAnimMode = splashAnimCombo->currentIndex();
+        m_cachedLedAnimMode = -1;
+        if (m_rgbSplashEnabled) {
+            m_rgbSplashTriggerMs = QDateTime::currentMSecsSinceEpoch();
+        }
+        if (m_pRgbSplashControl) m_pRgbSplashControl->set(m_rgbSplashEnabled ? 1.0 : 0.0);
+
+        if (m_pPromoLoopTimer) {
+            m_pPromoLoopTimer->setInterval(qMax(2, m_otaOverlay.cycleIntervalSec) * 1000);
+            if (m_otaOverlay.promoLoopActive) {
+                if (!m_pPromoLoopTimer->isActive()) {
+                    m_pPromoLoopTimer->start();
+                }
+            } else {
+                m_pPromoLoopTimer->stop();
+            }
+        }
+
+        if (forceTrigger || m_otaOverlay.socialVisible) {
+            triggerSocialOverlay(m_otaOverlay.activeSocialIndex);
+        }
+
+        saveOverlaySettings();
+        syncToolbarStates();
+        update();
+        if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
+            m_pProjectorWindow->update();
+        }
+    };
+
+    connect(triggerNowBtn, &QPushButton::clicked, &dlg, [&]() {
+        visibleCheck->setChecked(true);
+        applySettings(true);
+    });
+
+    auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(buttonBox, &QDialogButtonBox::accepted, &dlg, [&]() {
+        applySettings(false);
+        dlg.accept();
+    });
+    connect(buttonBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    mainLayout->addWidget(buttonBox);
+
+    dlg.exec();
+}
+
+void MasterVideoWidget::editLowerThirdText() {
+    openOverlayManagerDialog();
+}
+
+void MasterVideoWidget::editSplashText() {
+    openOverlayManagerDialog();
+}
+
+void MasterVideoWidget::triggerAutoTransition() {
+    if (!m_pCrossfader) {
+        return;
+    }
+    if (m_randomTransition) {
+        int randMode = QRandomGenerator::global()->bounded(8);
+        setTransitionMode(static_cast<TransitionMode>(randMode));
+    }
+    double current = m_pCrossfader->get();
+    m_autoFadeStart = current;
+    m_autoFadeTarget = (current <= 0.0) ? 1.0 : -1.0;
+    m_autoFadeProgress = 0.0;
+    m_autoFadeActive = true;
+
+    if (m_autoPlayEnabled) {
+        if (m_autoFadeTarget > 0.0 && m_pPlay2 && m_pPlay2->get() < 0.5) {
+            m_pPlay2->set(1.0);
+        } else if (m_autoFadeTarget < 0.0 && m_pPlay1 && m_pPlay1->get() < 0.5) {
+            m_pPlay1->set(1.0);
+        }
+    }
+}
+
+void MasterVideoWidget::setTransitionMode(TransitionMode mode) {
+    m_transition = mode;
+    if (m_pTransitionControl) {
+        m_pTransitionControl->setAndConfirm(static_cast<double>(mode));
+    }
+    syncToolbarStates();
+    update();
+}
+
+void MasterVideoWidget::toggleProjectorWindow() {
+    if (m_pProjectorWindow && m_pProjectorWindow->isVisible()) {
+        m_pProjectorWindow->close();
+        syncToolbarStates();
+        return;
+    }
+
+    if (!m_pProjectorWindow) {
+        m_pProjectorWindow = new ProjectorWindow(this);
+        connect(m_pProjectorWindow, &ProjectorWindow::windowClosed, this, [this]() {
+            m_pProjectorWindow->deleteLater();
+            m_pProjectorWindow = nullptr;
+            syncToolbarStates();
+        });
+    }
+
+    m_pProjectorWindow->show();
+    m_pProjectorWindow->raise();
+    m_pProjectorWindow->activateWindow();
+    syncToolbarStates();
+}
+
+void MasterVideoWidget::mouseDoubleClickEvent(QMouseEvent* event) {
+    Q_UNUSED(event);
+    toggleProjectorWindow();
+}
+
+void MasterVideoWidget::contextMenuEvent(QContextMenuEvent* event) {
+    QMenu menu(this);
+
+    QAction* editSocialAct = menu.addAction(QStringLiteral("Unified Overlay, Text & Watermark Manager..."));
+    connect(editSocialAct, &QAction::triggered, this, &MasterVideoWidget::openOverlayManagerDialog);
+
+    QAction* cycleOverlayAct = menu.addAction(QStringLiteral("Cycle Overlay Style (RGB / Scanlines / Text / Fire / High-Contrast)"));
+    connect(cycleOverlayAct, &QAction::triggered, this, [this]() {
+        m_overlayStyle = (m_overlayStyle + 1) % 5;
+        m_overlayEnabled = true;
+        if (m_pOverlayControl) m_pOverlayControl->set(1.0);
+        syncToolbarStates();
+        update();
+    });
+
+    menu.addSeparator();
+
+    QAction* popOutAct = menu.addAction(
+            (m_pProjectorWindow && m_pProjectorWindow->isVisible())
+                    ? QStringLiteral("Close Phoenix Projector Window")
+                    : QStringLiteral("Pop Out Phoenix Projector Window"));
+    connect(popOutAct, &QAction::triggered, this, &MasterVideoWidget::toggleProjectorWindow);
+
+    QAction* pinToolbarAct = menu.addAction(QStringLiteral("Pin Quick Access Bar"));
+    pinToolbarAct->setCheckable(true);
+    pinToolbarAct->setChecked(m_toolbarPinned);
+    connect(pinToolbarAct, &QAction::triggered, this, [this](bool checked) {
+        m_toolbarPinned = checked;
+        updateToolbarGeometry();
+    });
+
+    menu.exec(event->globalPos());
+}
+// ============================================================================
+// Master Composite & Layer Renderers
+// ============================================================================
+
+void MasterVideoWidget::renderComposite(QPainter& painter, const QRect& bounds, bool isProjectorOutput) {
+    painter.fillRect(bounds, Qt::black);
+    const QRect targetRect = compute16x9Canvas(bounds);
+
+    double xfader = m_pCrossfader ? qBound(0.0, (m_pCrossfader->get() + 1.0) * 0.5, 1.0) : 0.5;
+    double upfader1 = m_pVol1 ? qBound(0.0, m_pVol1->get(), 1.0) : 1.0;
+    double upfader2 = m_pVol2 ? qBound(0.0, m_pVol2->get(), 1.0) : 1.0;
+
+    if (!VideoWidget::isUpfaderPreviewEnabled()) {
+        upfader1 = 1.0;
+        upfader2 = 1.0;
+    }
+
+    if (!isProjectorOutput && m_cueTransition) {
+        xfader = (xfader < 0.5) ? 1.0 : 0.0;
+    }
+
+    QImage frame1 = VideoWidget::getLatestFrame(0);
+    QImage frame2 = VideoWidget::getLatestFrame(1);
+
+    if (m_cameraSource > 0 && !m_cameraPipMode) {
+        renderCameraLayer(painter, targetRect);
+    }
+
+    int mode = static_cast<int>(m_transition);
+    if (mode == 0) {
+        drawCentered(painter, targetRect, frame1, (1.0 - xfader) * upfader1);
+        drawCentered(painter, targetRect, frame2, xfader * upfader2);
+    } else if (mode == 1) {
+        drawCentered(painter, targetRect, frame1, upfader1);
+        int splitX = qRound(targetRect.width() * xfader);
+        if (splitX > 0 && !frame2.isNull()) {
+            painter.save();
+            painter.setClipRect(QRect(targetRect.x(), targetRect.y(), splitX, targetRect.height()));
+            drawCentered(painter, targetRect, frame2, upfader2);
+            painter.restore();
+        }
+    } else if (mode == 2) {
+        drawCentered(painter, targetRect, frame1, upfader1);
+        int splitY = qRound(targetRect.height() * xfader);
+        if (splitY > 0 && !frame2.isNull()) {
+            painter.save();
+            painter.setClipRect(QRect(targetRect.x(), targetRect.y(), targetRect.width(), splitY));
+            drawCentered(painter, targetRect, frame2, upfader2);
+            painter.restore();
+        }
+    } else if (mode == 3) {
+        if (xfader < 0.5) {
+            drawCentered(painter, targetRect, frame1, upfader1);
+        } else {
+            drawCentered(painter, targetRect, frame2, upfader2);
+        }
+    } else if (mode == 4) {
+        drawCentered(painter, targetRect, frame1, upfader1);
+        if (xfader > 0.01 && !frame2.isNull()) {
+            int w = qRound(targetRect.width() * xfader);
+            int h = qRound(targetRect.height() * xfader);
+            QRect zoomRect(targetRect.center().x() - w / 2, targetRect.center().y() - h / 2, w, h);
+            painter.save();
+            painter.setClipRect(zoomRect);
+            drawCentered(painter, targetRect, frame2, upfader2);
+            painter.restore();
+        }
+    } else if (mode == 5) {
+        if (xfader < 0.5) {
+            drawCentered(painter, targetRect, frame1, (1.0 - xfader * 2.0) * upfader1);
+        } else {
+            drawCentered(painter, targetRect, frame2, ((xfader - 0.5) * 2.0) * upfader2);
+        }
+    } else if (mode == 6) {
+        int offset = qRound(targetRect.width() * xfader);
+        drawCentered(painter, targetRect.translated(-offset, 0), frame1, upfader1);
+        drawCentered(painter, targetRect.translated(targetRect.width() - offset, 0), frame2, upfader2);
+    } else {
+        drawCentered(painter, targetRect, frame1, upfader1);
+        int halfW = qRound((targetRect.width() * 0.5) * xfader);
+        if (halfW > 0 && !frame2.isNull()) {
+            painter.save();
+            QRegion doors(QRect(targetRect.x(), targetRect.y(), halfW, targetRect.height()));
+            doors += QRect(targetRect.right() - halfW + 1, targetRect.y(), halfW, targetRect.height());
+            painter.setClipRegion(doors);
+            drawCentered(painter, targetRect, frame2, upfader2);
+            painter.restore();
+        }
+    }
+
+    if (m_cameraSource > 0 && m_cameraPipMode) {
+        renderCameraLayer(painter, targetRect);
+    }
+
+    renderOverlayLayer(painter, targetRect);
+    renderLowerThirdLayer(painter, targetRect);
+    drawOtaSocialOverlays(painter, targetRect);
+    renderRgbSplashLayer(painter, targetRect);
+
+    if (!isProjectorOutput) {
+        renderRecBadge(painter, targetRect);
+    }
+
+    if (!isProjectorOutput && m_cueTransition) {
+        painter.save();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(217, 83, 79, 220));
+        painter.drawRoundedRect(QRect(targetRect.x() + 6, targetRect.y() + 6, 74, 16), 3, 3);
+        painter.setPen(Qt::white);
+        QFont f = painter.font();
+        f.setPointSize(8);
+        f.setBold(true);
+        painter.setFont(f);
+        painter.drawText(QRect(targetRect.x() + 6, targetRect.y() + 6, 74, 16),
+                Qt::AlignCenter, QStringLiteral("CUE PREVIEW"));
+        painter.restore();
+    }
+}
+
+void MasterVideoWidget::paintEvent(QPaintEvent* event) {
+    Q_UNUSED(event);
+    if (m_isRecording && m_pRecFmtCtx) {
+        QImage recImg(m_recWidth, m_recHeight, QImage::Format_RGB32);
+        QPainter recPainter(&recImg);
+        renderComposite(recPainter, recImg.rect(), true);
+        recPainter.end();
+        writeNativeRecordingFrame(recImg);
+    }
+    QPainter painter(this);
+    renderComposite(painter, rect(), false);
+}
+
+void MasterVideoWidget::drawCentered(
+        QPainter& painter,
+        const QRect& targetRect,
+        const QImage& img,
+        double opacity) {
+    if (img.isNull() || opacity <= 0.001) {
+        return;
+    }
+
+    QSize scaledSize = img.size().scaled(targetRect.size(), Qt::KeepAspectRatioByExpanding);
+    int x = targetRect.x() + (targetRect.width() - scaledSize.width()) / 2;
+    int y = targetRect.y() + (targetRect.height() - scaledSize.height()) / 2;
+
+    painter.save();
+    painter.setOpacity(qBound(0.0, opacity, 1.0));
+    painter.drawImage(QRect(x, y, scaledSize.width(), scaledSize.height()), img);
+    painter.restore();
+}
+
+void MasterVideoWidget::renderCameraLayer(QPainter& painter, const QRect& targetRect) {
+    if (m_cameraSource <= 0) {
+        m_lastCameraPipRect = QRect();
+        return;
+    }
+
+    QRect drawRect = targetRect;
+    if (m_cameraPipMode) {
+        int pipW = qRound(targetRect.width() * m_cameraPipSize.width());
+        int pipH = qRound(targetRect.height() * m_cameraPipSize.height());
+        int pipX = targetRect.left() + qRound(m_cameraPipPos.x() * targetRect.width());
+        int pipY = targetRect.top() + qRound(m_cameraPipPos.y() * targetRect.height());
+        drawRect = QRect(pipX, pipY, pipW, pipH);
+        m_lastCameraPipRect = drawRect;
+    } else {
+        m_lastCameraPipRect = QRect();
+    }
+
+    QImage camFrame;
+    {
+        QMutexLocker locker(&m_cameraMutex);
+        camFrame = m_latestCameraFrame;
+    }
+
+    painter.save();
+    if (!camFrame.isNull()) {
+        drawCentered(painter, drawRect, camFrame, 1.0);
+    } else {
+        painter.fillRect(drawRect, QColor(14, 18, 28));
+        painter.setPen(Qt::white);
+        const QString statusMsg = m_wifiCamError.isEmpty()
+                ? QStringLiteral("CONNECTING CAMERA...")
+                : QStringLiteral("CAMERA ERROR: %1").arg(m_wifiCamError);
+        painter.drawText(drawRect.adjusted(8, 8, -8, -8), Qt::AlignCenter | Qt::TextWordWrap, statusMsg);
+    }
+
+    if (m_cameraPipMode) {
+        QColor neon = QColor::fromHsv(m_rgbPhase, 255, 255);
+        painter.setPen(QPen(neon, 3));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(drawRect.adjusted(1, 1, -1, -1));
+    }
+    painter.restore();
+}
+
+void MasterVideoWidget::renderOverlayLayer(QPainter& painter, const QRect& targetRect) {
+    if (!m_overlayEnabled) {
+        m_lastOverlayTextRect = QRect();
+        return;
+    }
+    painter.save();
+    double scale = qMax(0.25, static_cast<double>(targetRect.height()) / 720.0) * m_overlayScale;
+    const bool onBeat = (m_pBeatActive1 && m_pBeatActive1->get() > 0.5) ||
+                        (m_pBeatActive2 && m_pBeatActive2->get() > 0.5);
+    const int baseThick = qMax(3, qRound(6.0 * scale));
+    const int inset = qMax(2, baseThick / 2);
+    const QRect drawR = targetRect.adjusted(inset, inset, -inset, -inset);
+
+    if (m_overlayStyle == 0) {
+        m_lastOverlayTextRect = QRect();
+        QColor neon = QColor::fromHsv(m_rgbPhase, 255, 255);
+        QColor neonGlow = QColor::fromHsv((m_rgbPhase + 45) % 360, 255, 255, onBeat ? 150 : 90);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(neonGlow, baseThick * 2.0));
+        painter.drawRect(drawR);
+        painter.setPen(QPen(neon, baseThick));
+        painter.drawRect(drawR);
+    } else if (m_overlayStyle == 1) {
+        m_lastOverlayTextRect = QRect();
+        painter.setPen(QColor(0, 0, 0, 75));
+        for (int y = targetRect.top(); y < targetRect.bottom(); y += 4) {
+            painter.drawLine(targetRect.left(), y, targetRect.right(), y);
+        }
+    } else if (m_overlayStyle == 2) {
+        QFont f(m_overlayFontFamily);
+        f.setPixelSize(qMax(10, qRound(28.0 * scale)));
+        f.setBold(true);
+        painter.setFont(f);
+
+        QFontMetrics fm(f);
+        int textW = fm.horizontalAdvance(m_overlayText) + qRound(16.0 * scale);
+        int textH = fm.height() + qRound(8.0 * scale);
+        int x = targetRect.left() + qRound(m_overlayTextPos.x() * targetRect.width());
+        int y = targetRect.top() + qRound(m_overlayTextPos.y() * targetRect.height());
+
+        m_lastOverlayTextRect = QRect(x, y, textW, textH);
+        painter.setPen(m_overlayColor);
+        painter.drawText(m_lastOverlayTextRect, Qt::AlignCenter, m_overlayText);
+    } else if (m_overlayStyle == 3) {
+        m_lastOverlayTextRect = QRect();
+        QConicalGradient fireGrad(drawR.center(), m_rgbPhase * 2.0);
+        fireGrad.setColorAt(0.00, QColor(255, 240, 120));
+        fireGrad.setColorAt(0.20, QColor(255, 130, 0));
+        fireGrad.setColorAt(0.45, QColor(210, 20, 10));
+        fireGrad.setColorAt(0.70, QColor(255, 165, 20));
+        fireGrad.setColorAt(1.00, QColor(255, 240, 120));
+
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(QColor(255, 70, 0, onBeat ? 150 : 95), baseThick * 2.2));
+        painter.drawRect(drawR);
+        painter.setPen(QPen(QBrush(fireGrad), baseThick));
+        painter.drawRect(drawR);
+    } else {
+        m_lastOverlayTextRect = QRect();
+        const QColor primary = onBeat ? QColor(255, 255, 255) : QColor(255, 210, 40);
+        const QColor outer = onBeat ? QColor(255, 140, 0, 180) : QColor(0, 220, 255, 130);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(outer, baseThick * 2.4));
+        painter.drawRect(drawR);
+        painter.setPen(QPen(primary, baseThick));
+        painter.drawRect(drawR);
+    }
+    painter.restore();
+}
+
+void MasterVideoWidget::renderLowerThirdLayer(QPainter& painter, const QRect& targetRect) {
+    if (!m_lowerThirdEnabled) {
+        m_lastLowerThirdRect = QRect();
+        return;
+    }
+    painter.save();
+    double scale = qMax(0.25, static_cast<double>(targetRect.height()) / 720.0) * m_lowerThirdScale;
+
+    int barH = qMax(32, qRound(92.0 * scale));
+    int barW = qBound(140, qRound(targetRect.width() * 0.60 * m_lowerThirdScale), qRound(targetRect.width() * 0.92));
+    int x = targetRect.left() + qRound(m_lowerThirdPos.x() * targetRect.width());
+    int y = targetRect.top() + qRound(m_lowerThirdPos.y() * targetRect.height());
+
+    QRect bannerRect(x, y, barW, barH);
+    m_lastLowerThirdRect = bannerRect;
+
+    if (m_lowerThirdStyle == 1) {
+        painter.setPen(QPen(m_lowerThirdAccentColor, qMax(2, qRound(3.0 * scale))));
+        painter.setBrush(QColor(15, 15, 22, 225));
+        painter.drawRoundedRect(bannerRect, barH / 2.0, barH / 2.0);
+    } else if (m_lowerThirdStyle == 2) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(m_lowerThirdAccentColor);
+        painter.drawRect(QRect(x, y, qMax(4, qRound(6.0 * scale)), barH));
+    } else if (m_lowerThirdStyle == 3) {
+        QColor neon = QColor::fromHsv(m_rgbPhase, 255, 255);
+        painter.setPen(QPen(neon, qMax(2, qRound(3.0 * scale))));
+        painter.setBrush(QColor(10, 10, 16, 215));
+        painter.drawRect(bannerRect);
+    } else {
+        QLinearGradient grad(bannerRect.topLeft(), bannerRect.topRight());
+        grad.setColorAt(0.0, QColor(m_lowerThirdAccentColor.red(), m_lowerThirdAccentColor.green(), m_lowerThirdAccentColor.blue(), 230));
+        grad.setColorAt(0.7, QColor(20, 20, 28, 225));
+        grad.setColorAt(1.0, QColor(20, 20, 28, 0));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(grad);
+        painter.drawRoundedRect(bannerRect, 4, 4);
+
+        painter.setBrush(QColor::fromHsv(m_rgbPhase, 240, 255));
+        painter.drawRect(QRect(x, y, qMax(3, qRound(5.0 * scale)), barH));
+    }
+
+    int padLeft = qRound(16.0 * scale);
+    int maxTextW = barW - padLeft - qRound(12.0 * scale);
+
+    QFont titleFont(m_lowerThirdFontFamily);
+    titleFont.setPixelSize(qMax(10, qRound(32.0 * scale)));
+    titleFont.setBold(true);
+    QFontMetrics fmTitle(titleFont);
+    if (fmTitle.horizontalAdvance(m_lowerThirdTitle) > maxTextW && maxTextW > 20) {
+        double ratio = static_cast<double>(maxTextW) / fmTitle.horizontalAdvance(m_lowerThirdTitle);
+        titleFont.setPixelSize(qMax(9, qRound(titleFont.pixelSize() * ratio)));
+    }
+    painter.setPen(Qt::white);
+    painter.setFont(titleFont);
+    painter.drawText(QRect(x + padLeft, y + 2, maxTextW, barH / 2), Qt::AlignLeft | Qt::AlignVCenter, m_lowerThirdTitle);
+
+    QFont subFont(m_lowerThirdFontFamily);
+    subFont.setPixelSize(qMax(8, qRound(20.0 * scale)));
+    QFontMetrics fmSub(subFont);
+    if (fmSub.horizontalAdvance(m_lowerThirdSubtitle) > maxTextW && maxTextW > 20) {
+        double ratio = static_cast<double>(maxTextW) / fmSub.horizontalAdvance(m_lowerThirdSubtitle);
+        subFont.setPixelSize(qMax(8, qRound(subFont.pixelSize() * ratio)));
+    }
+    painter.setPen(QColor(255, 220, 160));
+    painter.setFont(subFont);
+    painter.drawText(QRect(x + padLeft, y + (barH / 2), maxTextW, barH / 2 - 2), Qt::AlignLeft | Qt::AlignVCenter, m_lowerThirdSubtitle);
+    painter.restore();
+}
+
+void MasterVideoWidget::renderRecBadge(QPainter& painter, const QRect& targetRect) {
+    if (!m_isRecording) return;
+    painter.save();
+    double scale = qMax(0.3, static_cast<double>(targetRect.height()) / 720.0);
+    int badgeW = qRound(125.0 * scale);
+    int badgeH = qRound(30.0 * scale);
+    QRect badgeRect(targetRect.left() + qRound(16.0 * scale), targetRect.top() + qRound(16.0 * scale), badgeW, badgeH);
+
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(15, 15, 20, 215));
+    painter.drawRoundedRect(badgeRect, 6, 6);
+
+    int alpha = ((QDateTime::currentMSecsSinceEpoch() / 400) % 2 == 0) ? 255 : 70;
+    painter.setBrush(QColor(230, 20, 20, alpha));
+    int dotSize = qRound(12.0 * scale);
+    painter.drawEllipse(badgeRect.left() + qRound(10.0 * scale), badgeRect.center().y() - dotSize / 2, dotSize, dotSize);
+
+    qint64 secs = (QDateTime::currentMSecsSinceEpoch() - m_recStartMs) / 1000;
+    QString recText = QStringLiteral("REC %1:%2")
+            .arg(secs / 60, 2, 10, QLatin1Char('0'))
+            .arg(secs % 60, 2, 10, QLatin1Char('0'));
+
+    painter.setPen(Qt::white);
+    QFont f(QStringLiteral("Arial"), qMax(8, qRound(13.0 * scale)), QFont::Bold);
+    painter.setFont(f);
+    painter.drawText(badgeRect.adjusted(dotSize + qRound(14.0 * scale), 0, -4, 0), Qt::AlignVCenter | Qt::AlignLeft, recText);
+    painter.restore();
+}
+
+void MasterVideoWidget::renderRgbSplashLayer(QPainter& painter, const QRect& targetRect) {
+    if (!m_rgbSplashEnabled) {
+        return;
+    }
+
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 rawElapsed = qMax<qint64>(0, now - m_rgbSplashTriggerMs);
+
+    const bool isMarquee = (m_rgbSplashAnimMode == 3);
+    const int boxW = qRound(targetRect.width() * (isMarquee ? 0.94 : 0.88));
+    const int boxH = qRound(targetRect.height() * 0.24);
+    const QSize targetBoxSize(boxW, boxH);
+
+    if (m_cachedLedPixmap.isNull() ||
+            m_cachedLedText != m_rgbSplashText ||
+            m_cachedLedSize != targetBoxSize ||
+            m_cachedLedAnimMode != m_rgbSplashAnimMode) {
+
+        QFont ledFont(m_rgbSplashFontFamily);
+        ledFont.setPixelSize(qMax(14, qRound(boxH * 0.62)));
+        ledFont.setBold(true);
+        QFontMetrics fm(ledFont);
+
+        const int fullTextW = fm.horizontalAdvance(m_rgbSplashText) + 48;
+        const int renderW = isMarquee ? qMax(boxW, fullTextW) : boxW;
+
+        QImage textMask(renderW, boxH, QImage::Format_ARGB32);
+        textMask.fill(Qt::transparent);
+        {
+            QPainter mp(&textMask);
+            mp.setFont(ledFont);
+            if (!isMarquee && fullTextW > boxW - 24 && boxW > 40) {
+                double ratio = static_cast<double>(boxW - 24) / fullTextW;
+                ledFont.setPixelSize(qMax(10, qRound(ledFont.pixelSize() * ratio)));
+                mp.setFont(ledFont);
+            }
+            mp.setPen(Qt::white);
+            mp.drawText(QRect(0, 0, renderW, boxH), Qt::AlignCenter, m_rgbSplashText);
+        }
+
+        QPixmap ledCanvas(renderW, boxH);
+        ledCanvas.fill(Qt::transparent);
+        {
+            QPainter lp(&ledCanvas);
+            lp.setRenderHint(QPainter::Antialiasing, true);
+
+            const int step = qMax(4, boxH / 18);
+            const int dotRadius = qMax(2, static_cast<int>(step * 0.42));
+
+            for (int y = step / 2; y < boxH; y += step) {
+                for (int x = step / 2; x < renderW; x += step) {
+                    const bool isLit = (qAlpha(textMask.pixel(x, y)) > 128);
+                    if (!isLit) {
+                        lp.setPen(Qt::NoPen);
+                        lp.setBrush(QColor(22, 22, 30, 120));
+                        lp.drawEllipse(QPoint(x, y), dotRadius, dotRadius);
+                        continue;
+                    }
+
+                    int hue = (x * 2 + y * 3) % 360;
+                    QColor c = QColor::fromHsv(hue, 255, 255);
+
+                    lp.setPen(Qt::NoPen);
+                    lp.setBrush(QColor(c.red(), c.green(), c.blue(), 95));
+                    lp.drawEllipse(QPoint(x, y), dotRadius + 2, dotRadius + 2);
+                    lp.setBrush(c);
+                    lp.drawEllipse(QPoint(x, y), dotRadius, dotRadius);
+                }
+            }
+        }
+
+        m_cachedLedPixmap = ledCanvas;
+        m_cachedLedText = m_rgbSplashText;
+        m_cachedLedSize = targetBoxSize;
+        m_cachedLedAnimMode = m_rgbSplashAnimMode;
+    }
+
+    const bool onBeat = (m_pBeatActive1 && m_pBeatActive1->get() > 0.5) ||
+                        (m_pBeatActive2 && m_pBeatActive2->get() > 0.5);
+
+    double animScale = 1.0;
+    double animAlpha = 1.0;
+    if (m_rgbSplashAnimMode == 1) {
+        const double t = qMin(1.0, (rawElapsed % 1600) / 450.0);
+        animScale = (t < 1.0) ? (0.4 + 0.68 * std::sin(t * 1.85)) : 1.0;
+    } else if (m_rgbSplashAnimMode == 2) {
+        animAlpha = onBeat ? 1.0 : 0.45;
+        animScale = onBeat ? 1.04 : 0.98;
+    }
+
+    QRect panelRect(
+            targetRect.center().x() - qRound((boxW * animScale) / 2.0),
+            targetRect.center().y() - qRound((boxH * animScale) / 2.0),
+            qRound(boxW * animScale),
+            qRound(boxH * animScale));
+
+    painter.save();
+    painter.setOpacity(animAlpha);
+
+    painter.setPen(QPen(QColor::fromHsv(m_rgbPhase, 255, 255), 3));
+    painter.setBrush(QColor(8, 10, 14, 220));
+    painter.drawRoundedRect(panelRect, 10, 10);
+
+    if (isMarquee) {
+        const int stripW = m_cachedLedPixmap.width();
+        const int travelSpan = stripW + panelRect.width();
+        const int speedPxPerSec = qMax(140, panelRect.width() / 4);
+        const int offsetPx = static_cast<int>((rawElapsed * speedPxPerSec) / 1000) % qMax(1, travelSpan);
+        const int drawX = panelRect.right() - offsetPx;
+
+        painter.setClipRect(panelRect.adjusted(6, 4, -6, -4));
+        painter.drawPixmap(drawX, panelRect.y(), stripW, panelRect.height(), m_cachedLedPixmap);
+    } else {
+        painter.drawPixmap(panelRect, m_cachedLedPixmap);
+    }
+
+    painter.restore();
+}
+
+// ============================================================================
+// OTA Social Overlays, Mouse Dragging & Persistence
+// ============================================================================
+
+QColor MasterVideoWidget::generateRandomVibrantColor() const {
+    const int hue = QRandomGenerator::global()->bounded(360);
+    return QColor::fromHsv(hue, 245, 255);
+}
+
+QString MasterVideoWidget::formatSocialHandle(const QString& platformId, const QString& rawInput) const {
+    QString val = rawInput.trimmed();
+    if (val.isEmpty()) {
+        return val;
+    }
+    if (platformId == QStringLiteral("instagram") ||
+            platformId == QStringLiteral("tiktok") ||
+            platformId == QStringLiteral("x")) {
+        if (!val.startsWith(QLatin1Char('@')) && !val.startsWith(QStringLiteral("http"))) {
+            val.prepend(QLatin1Char('@'));
+        }
+    }
+    return val;
+}
+
+void MasterVideoWidget::initDefaultSocialProfiles() {
+    m_otaOverlay.profiles.clear();
+    m_otaOverlay.profiles.append({QStringLiteral("youtube"), QStringLiteral("YouTube"), QStringLiteral("https://youtube.com"), QStringLiteral("SUBSCRIBE FOR LIVE SETS"), QColor(235, 30, 30)});
+    m_otaOverlay.profiles.append({QStringLiteral("instagram"), QStringLiteral("Instagram"), QStringLiteral("@phoenixvj"), QStringLiteral("FOLLOW ON INSTAGRAM"), QColor(225, 48, 108)});
+    m_otaOverlay.profiles.append({QStringLiteral("tiktok"), QStringLiteral("TikTok"), QStringLiteral("@phoenixvj"), QStringLiteral("FOLLOW ON TIKTOK"), QColor(0, 242, 234)});
+    m_otaOverlay.profiles.append({QStringLiteral("x"), QStringLiteral("X / Twitter"), QStringLiteral("@phoenixvj"), QStringLiteral("FOLLOW FOR UPDATES"), QColor(29, 161, 242)});
+    m_otaOverlay.profiles.append({QStringLiteral("twitch"), QStringLiteral("Twitch"), QStringLiteral("twitch.tv/phoenixvj"), QStringLiteral("WATCH LIVE STREAM"), QColor(145, 70, 255)});
+    m_otaOverlay.profiles.append({QStringLiteral("facebook"), QStringLiteral("Facebook"), QStringLiteral("https://fb.com"), QStringLiteral("LIKE & SHARE"), QColor(24, 119, 242)});
+}
+
+void MasterVideoWidget::triggerSocialOverlay(int profileIndex) {
+    if (m_otaOverlay.profiles.isEmpty()) {
+        initDefaultSocialProfiles();
+    }
+    m_otaOverlay.activeSocialIndex = qBound(0, profileIndex, m_otaOverlay.profiles.size() - 1);
+    m_otaOverlay.socialVisible = true;
+    m_otaOverlay.animStartMs = QDateTime::currentMSecsSinceEpoch();
+    m_otaBeatCounter = 0;
+
+    if (m_otaOverlay.animMode == OverlayAnim::RandomEachTrigger) {
+        const int pick = QRandomGenerator::global()->bounded(4);
+        m_otaOverlay.latchedAnim = static_cast<OverlayAnim>(pick);
+    } else {
+        m_otaOverlay.latchedAnim = m_otaOverlay.animMode;
+    }
+
+    if (m_otaOverlay.randomColorMode) {
+        m_otaOverlay.activeRandomColor = generateRandomVibrantColor();
+    } else {
+        m_otaOverlay.activeRandomColor = m_otaOverlay.profiles[m_otaOverlay.activeSocialIndex].brandColor;
+    }
+
+    syncToolbarStates();
+    update();
+}
+
+void MasterVideoWidget::onPromoLoopTimeout() {
+    if (!m_otaOverlay.promoLoopActive) {
+        return;
+    }
+    if (m_otaOverlay.profiles.isEmpty()) {
+        initDefaultSocialProfiles();
+    }
+    int nextIdx = (m_otaOverlay.activeSocialIndex + 1) % m_otaOverlay.profiles.size();
+    triggerSocialOverlay(nextIdx);
+}
+
+void MasterVideoWidget::drawOtaSocialOverlays(QPainter& painter, const QRect& targetRect) {
+    // 1. Corner Watermark Logo
+    if (m_otaOverlay.logoVisible && !m_otaOverlay.logoImage.isNull()) {
+        const double scale = qMax(0.25, static_cast<double>(targetRect.height()) / 720.0) * m_otaOverlay.logoScale;
+        const int targetH = qMax(24, qRound(76.0 * scale));
+        const int targetW = qMax(24, qRound(static_cast<double>(m_otaOverlay.logoImage.width()) * targetH /
+                qMax(1, m_otaOverlay.logoImage.height())));
+        const int lx = targetRect.left() + qRound(m_otaOverlay.logoPos.x() * targetRect.width());
+        const int ly = targetRect.top() + qRound(m_otaOverlay.logoPos.y() * targetRect.height());
+        QRect logoRect(lx, ly, targetW, targetH);
+        m_lastOtaLogoRect = logoRect;
+
+        painter.save();
+        painter.setOpacity(0.92);
+        painter.drawImage(logoRect, m_otaOverlay.logoImage);
+        painter.restore();
+    } else {
+        m_lastOtaLogoRect = QRect();
+    }
+
+    // 2. Social Banner
+    if (!m_otaOverlay.socialVisible) {
+        m_lastOtaSocialRect = QRect();
+        return;
+    }
+    if (m_otaOverlay.profiles.isEmpty()) {
+        initDefaultSocialProfiles();
+    }
+
+    const int idx = qBound(0, m_otaOverlay.activeSocialIndex, m_otaOverlay.profiles.size() - 1);
+    const SocialProfile& prof = m_otaOverlay.profiles[idx];
+
+    const qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - m_otaOverlay.animStartMs;
+    const double t = qBound(0.0, elapsed / 450.0, 1.0);
+    const double ease = 1.0 - std::pow(1.0 - t, 3.0);
+
+    const double scale = qMax(0.25, static_cast<double>(targetRect.height()) / 720.0) * m_otaOverlay.socialScale;
+    const int cardH = qMax(36, qRound(72.0 * scale));
+    const int cardW = qBound(180, qRound(targetRect.width() * 0.44 * m_otaOverlay.socialScale), qRound(targetRect.width() * 0.88));
+
+    int baseX = targetRect.left() + qRound(m_otaOverlay.socialPos.x() * targetRect.width());
+    int baseY = targetRect.top() + qRound(m_otaOverlay.socialPos.y() * targetRect.height());
+    double alpha = 1.0;
+
+    if (m_otaOverlay.latchedAnim == OverlayAnim::SlideLeft) {
+        baseX -= qRound((1.0 - ease) * (cardW + 40));
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::SlideUp) {
+        baseY += qRound((1.0 - ease) * 60);
+    } else if (m_otaOverlay.latchedAnim == OverlayAnim::Fade) {
+        alpha = ease;
+    }
+
+    QRect cardRect(baseX, baseY, cardW, cardH);
+    m_lastOtaSocialRect = cardRect;
+
+    QColor accent = m_otaOverlay.randomColorMode ? m_otaOverlay.activeRandomColor : prof.brandColor;
+    if (m_otaOverlay.latchedAnim == OverlayAnim::RgbPulse) {
+        accent = QColor::fromHsv(m_rgbPhase, 250, 255);
+    }
+
+    painter.save();
+    painter.setOpacity(alpha);
+
+    QLinearGradient bg(cardRect.topLeft(), cardRect.topRight());
+    bg.setColorAt(0.0, QColor(14, 14, 20, 238));
+    bg.setColorAt(0.85, QColor(22, 22, 32, 225));
+    bg.setColorAt(1.0, QColor(22, 22, 32, 0));
+
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(bg);
+    painter.drawRoundedRect(cardRect, 6, 6);
+
+    const int badgeW = qMax(6, qRound(8.0 * scale));
+    painter.setBrush(accent);
+    painter.drawRoundedRect(QRect(cardRect.left(), cardRect.top(), badgeW, cardH), 3, 3);
+
+    const int textLeft = cardRect.left() + badgeW + qRound(12.0 * scale);
+    const int availW = cardW - badgeW - qRound(18.0 * scale);
+
+    QFont handleFont(m_otaOverlay.fontFamily);
+    handleFont.setPixelSize(qMax(11, qRound(m_otaOverlay.fontSize * scale)));
+    handleFont.setBold(true);
+    painter.setFont(handleFont);
+    painter.setPen(Qt::white);
+    painter.drawText(QRect(textLeft, cardRect.top() + 3, availW, cardH / 2),
+            Qt::AlignLeft | Qt::AlignVCenter, prof.handle);
+
+    QFont subFont(m_otaOverlay.fontFamily);
+    subFont.setPixelSize(qMax(9, qRound(m_otaOverlay.fontSize * 0.62 * scale)));
+    subFont.setBold(true);
+    painter.setFont(subFont);
+    painter.setPen(accent.lighter(135));
+    painter.drawText(QRect(textLeft, cardRect.top() + cardH / 2, availW, cardH / 2 - 3),
+            Qt::AlignLeft | Qt::AlignVCenter, prof.subtitle.isEmpty() ? prof.displayName.toUpper() : prof.subtitle);
+
+    painter.restore();
+}
+
+void MasterVideoWidget::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton) {
+        const QPoint p = event->pos();
+        const QRect targetRect = compute16x9Canvas(rect());
+        if (targetRect.width() > 0 && targetRect.height() > 0) {
+            if (m_cameraSource > 0 && m_cameraPipMode && m_lastCameraPipRect.contains(p)) {
+                m_dragTarget = DragTarget::CameraPip;
+                m_dragOffset = QPointF(
+                        static_cast<double>(p.x() - targetRect.left()) / targetRect.width() - m_cameraPipPos.x(),
+                        static_cast<double>(p.y() - targetRect.top()) / targetRect.height() - m_cameraPipPos.y());
+                event->accept();
+                return;
+            }
+            if (m_otaOverlay.socialVisible && m_lastOtaSocialRect.contains(p)) {
+                m_dragTarget = DragTarget::OtaSocial;
+                m_dragOffset = QPointF(
+                        static_cast<double>(p.x() - targetRect.left()) / targetRect.width() - m_otaOverlay.socialPos.x(),
+                        static_cast<double>(p.y() - targetRect.top()) / targetRect.height() - m_otaOverlay.socialPos.y());
+                event->accept();
+                return;
+            }
+            if (m_otaOverlay.logoVisible && m_lastOtaLogoRect.contains(p)) {
+                m_dragTarget = DragTarget::OtaLogo;
+                m_dragOffset = QPointF(
+                        static_cast<double>(p.x() - targetRect.left()) / targetRect.width() - m_otaOverlay.logoPos.x(),
+                        static_cast<double>(p.y() - targetRect.top()) / targetRect.height() - m_otaOverlay.logoPos.y());
+                event->accept();
+                return;
+            }
+            if (m_lowerThirdEnabled && m_lastLowerThirdRect.contains(p)) {
+                m_dragTarget = DragTarget::LowerThird;
+                m_dragOffset = QPointF(
+                        static_cast<double>(p.x() - targetRect.left()) / targetRect.width() - m_lowerThirdPos.x(),
+                        static_cast<double>(p.y() - targetRect.top()) / targetRect.height() - m_lowerThirdPos.y());
