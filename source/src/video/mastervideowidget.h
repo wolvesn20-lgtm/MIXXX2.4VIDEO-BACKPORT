@@ -309,7 +309,6 @@ class MasterVideoWidget : public QWidget {
     QProcess* m_pFfmpegProcess{nullptr};
     NativeVideoRecorderWorker* m_pRecorderWorker{nullptr};
     AVFormatContext* m_pRecFmtCtx{nullptr};
-    NativeVideoRecorderWorker* m_pRecorderWorker{nullptr};
     AVFormatContext* m_pRecFmtCtx{nullptr};
     AVCodecContext* m_pRecCodecCtx{nullptr};
     AVStream* m_pRecVideoStream{nullptr};
