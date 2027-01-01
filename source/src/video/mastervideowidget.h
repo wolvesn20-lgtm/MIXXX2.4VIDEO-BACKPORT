@@ -232,8 +232,9 @@ class MasterVideoWidget : public QWidget {
     void renderCountdownLayer(QPainter& painter, const QRect& targetRect);
     void renderRecBadge(QPainter& painter, const QRect& targetRect);
 
-    // --- Built-in Libav MP4 Recorder (Background Thread) ---
+    // --- Built-in Libav MP4 Recorder ---
     bool startNativeRecording(const QString& outputPath, int width, int height);
+    void writeNativeRecordingFrame(const QImage& rgbaImage);
     void writeNativeRecordingFrame(const QImage& rgbaImage, qint64 ptsMs);
     void stopNativeRecording();
 
@@ -301,109 +302,10 @@ class MasterVideoWidget : public QWidget {
     bool m_wifiTriedAltPath{false};
     QImage m_latestCameraFrame;
 
-    // --- REC State (Threaded Libav MP4 Encoder & Pre-Rec Setup) ---
+    // --- REC State (Libav MP4 Encoder & Pre-Rec Setup) ---
     bool m_isRecording{false};
     qint64 m_recStartMs{0};
     qint64 m_lastRecCaptureMs{0};
     QProcess* m_pFfmpegProcess{nullptr};
     NativeVideoRecorderWorker* m_pRecorderWorker{nullptr};
-    QString m_recordingOutputPath;
-    QString m_recSaveDir;
-    QString m_recFileName;
-    int m_recWidth{1280};
-    int m_recHeight{720};
-    int m_recAudioBitrateKbps{192};
-
-    // --- Lower Third State & Styling ---
-    bool m_lowerThirdEnabled{false};
-    int m_lowerThirdStyle{0};
-    QString m_lowerThirdTitle{QStringLiteral("PHOENIX LIVE")};
-    QString m_lowerThirdSubtitle{QStringLiteral("The Night Wolves Worldwide")};
-    QString m_lowerThirdFontFamily{QStringLiteral("Arial Black")};
-    double m_lowerThirdScale{1.0};
-    QColor m_lowerThirdAccentColor{QColor(232, 93, 4)};
-
-    // --- Overlay & Border Styling ---
-    bool m_overlayEnabled{false};
-    int m_overlayStyle{0}; // 0: Pulsing RGB Border, 1: CRT Scanlines, 2: Floating Text, 3: Flaming Border, 4: High Contrast Border
-    bool m_overlayWidenFullScreen{true};
-    QString m_overlayText{QStringLiteral("PHOENIX VJ")};
-    QString m_overlayFontFamily{QStringLiteral("Arial Black")};
-    double m_overlayScale{1.0};
-    QColor m_overlayColor{QColor(255, 165, 0)};
-    QPixmap m_overlayPixmap;
-
-    // --- OTA Social & Logo State ---
-    OverlayState m_otaOverlay;
-    QTimer* m_pPromoLoopTimer{nullptr};
-    int m_otaBeatCounter{0};
-    bool m_otaWasBeatActive{false};
-    QRect m_lastOtaSocialRect;
-    QRect m_lastOtaLogoRect;
-
-    // --- RGB LED Splash State & Color Variants ---
-    bool m_rgbSplashEnabled{false};
-    QString m_rgbSplashText{QStringLiteral("PHOENIX POWERED BY THE NIGHT WOLVES WORLD WIDE")};
-    QString m_rgbSplashFontFamily{QStringLiteral("Arial Black")};
-    double m_rgbSplashScale{1.0};
-    int m_rgbPhase{0};
-    int m_rgbSplashAnimMode{0};     // 0: Matrix Pulse, 1: Pop-Up Bounce, 2: Beat Strobe, 3: Marquee Scroll
-    int m_rgbSplashColorVariant{0}; // 0: Rainbow RGB, 1: Flaming Fire, 2: Neon Cyan, 3: Electric Magenta, 4: Emerald Green, 5: Ice White
-    qint64 m_rgbSplashTriggerMs{0};
-    QPixmap m_cachedLedPixmap;
-    QString m_cachedLedText;
-    QSize m_cachedLedSize;
-    int m_cachedLedAnimMode{-1};
-    int m_cachedLedColorVariant{-1};
-
-    // --- Event / Midnight Countdown State ---
-    bool m_countdownEnabled{false};
-    bool m_countdownUseClockTarget{true}; // true: Target clock time (e.g. 00:00:00 Midnight), false: Duration timer
-    QDateTime m_countdownTargetDateTime;
-    int m_countdownDurationSec{60};
-    qint64 m_countdownStartMs{0};
-    int m_countdownCelebrationSec{45};
-    QString m_countdownHeaderText{QStringLiteral("COUNTDOWN TO 2027")};
-    QString m_countdownFinishText{QStringLiteral("HAPPY NEW YEAR 2027!")};
-    int m_countdownColorStyle{1}; // 0: Rainbow RGB, 1: Flaming Fire, 2: Gold & White VIP, 3: Neon Cyan
-    double m_countdownScale{1.0};
-    QPointF m_countdownPos{QPointF(0.50, 0.45)};
-    QRect m_lastCountdownRect;
-
-    // --- Normalized Positioning (0.0 = top/left, 1.0 = bottom/right) ---
-    QPointF m_lowerThirdPos{QPointF(0.05, 0.80)};
-    QPointF m_overlayTextPos{QPointF(0.50, 0.15)};
-    QPointF m_cameraPipPos{QPointF(0.72, 0.05)};
-    QSizeF m_cameraPipSize{QSizeF(0.25, 0.25)};
-
-    QRect m_lastLowerThirdRect;
-    QRect m_lastOverlayTextRect;
-    QRect m_lastCameraPipRect;
-
-    enum class DragTarget { None, LowerThird, OverlayText, CameraPip, OtaSocial, OtaLogo, Countdown };
-    DragTarget m_dragTarget{DragTarget::None};
-    QPointF m_dragOffset;
-
-    // --- Auto-Fade Animation State ---
-    bool m_toolbarPinned{false};
-    bool m_autoFadeActive{false};
-    double m_autoFadeStart{0.0};
-    double m_autoFadeTarget{0.0};
-    double m_autoFadeProgress{0.0};
-    int m_fadeDurationMs{1000};
-
-    // --- Quick-Access Pillar-Box Toolbars ---
-    QWidget* m_pLeftToolbar{nullptr};
-    QWidget* m_pRightToolbar{nullptr};
-    QPushButton* m_pBtnTransitionDropdown{nullptr};
-    QPushButton* m_pBtnFadeNow{nullptr};
-    QPushButton* m_pBtnRandomTrans{nullptr};
-    QPushButton* m_pBtnProjector{nullptr};
-    QPushButton* m_pBtnRec{nullptr};
-    QPushButton* m_pBtnCamDropdown{nullptr};
-    QPushButton* m_pBtnLowerThird{nullptr};
-    QPushButton* m_pBtnOverlay{nullptr};
-    QPushButton* m_pBtnRgbSplash{nullptr};
-    QPushButton* m_pBtnOtaSocial{nullptr};
-    QPushButton* m_pBtnCountdown{nullptr};
-};
+    AVFormatContext* m_pRecFmtCtx{nullptr};
